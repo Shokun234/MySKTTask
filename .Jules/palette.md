@@ -13,3 +13,7 @@ Encapsulated app logic in an IIFE to prevent console-based state manipulation. T
 ## 2025-05-14 - Visual Noise Reduction via Conditional Badges
 **Learning:** Constant "0" badges in navigation items create visual clutter and can be perceived as an "error" or a "missing piece" by users. Hiding the badge entirely when there are no items (count is 0) improves focus and makes the interface feel cleaner.
 **Action:** When implementing badges for task lists or notifications, ensure they are conditionally rendered or hidden when the count is zero.
+
+## 2025-05-16 - Accessible Theme Switches
+**Learning:** A theme toggle implemented as a simple button lacks state communication for screen readers. Using `role="switch"` along with `aria-checked` and a dynamic `aria-label` (stating the action's result, e.g., "สลับเป็นโหมดสว่าง") provides a much clearer experience for assistive technology.
+**Action:** Always implement theme toggles as ARIA switches and synchronize their state and labels whenever the theme changes.
