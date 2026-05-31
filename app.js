@@ -107,6 +107,17 @@ function saveLocal() {
   localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
 }
 
+function updateThemeUI() {
+  const isLight = settings.theme === 'light';
+  document.body.classList.toggle('light', isLight);
+  $('meta[name="theme-color"]').setAttribute('content', isLight ? '#f3f6fb' : '#0d0f14');
+  const toggle = $('#themeToggle');
+  if (toggle) {
+    toggle.setAttribute('aria-checked', isLight);
+    toggle.setAttribute('aria-label', isLight ? 'สลับเป็นโหมดมืด' : 'สลับเป็นโหมดสว่าง');
+  }
+}
+
 function loadLocal() {
   const saved = parseJson(localStorage.getItem(STORE_KEY), {});
   state.homeworks = saved.homeworks || [];
@@ -114,7 +125,7 @@ function loadLocal() {
   state.events = saved.events || [];
   state.activity = saved.activity || [];
   settings = { ...settings, ...parseJson(localStorage.getItem(SETTINGS_KEY), {}) };
-  document.body.classList.toggle('light', settings.theme === 'light');
+  updateThemeUI();
 }
 
 function logAction(action, type, item = {}) {
@@ -195,6 +206,11 @@ function navigate(page) {
   render();
 }
 window.navigate = navigate;
+window.isAdmin = isAdmin;
+window.pullSheet = pullSheet;
+window.editSummary = editSummary;
+window.editEvent = editEvent;
+window.resetHomeworkFilters = resetHomeworkFilters;
 
 function render() {
   renderAdminAccess();
@@ -265,8 +281,15 @@ function progressHtml() {
   }).join('');
 }
 
+function resetHomeworkFilters() {
+  state.search = '';
+  state.filter = 'all';
+  renderHomework();
+}
+
 function renderHomework() {
   const list = getHomeworkList();
+  const isFiltered = state.search || state.filter !== 'all';
   $('#page-homework').innerHTML = `
     <div class="toolbar">
       <input id="hwSearch" class="field search" placeholder="ค้นหาการบ้าน วิชา รายละเอียด หรือโน้ต..." value="${esc(state.search)}">
@@ -283,7 +306,7 @@ function renderHomework() {
       <button class="btn danger admin-action" id="bulkDelete">ลบที่เลือก</button>
     </div>
     <div class="hint" style="margin-bottom:12px">เลือก checkbox หลายรายการเพื่อทำ bulk actions ได้</div>
-    <div class="list">${list.length ? list.map(hwCard).join('') : empty('ไม่พบการบ้าน', 'ลองเปลี่ยนคำค้นหรือเชื่อมต่อ Google Sheet')}</div>`;
+    <div class="list">${list.length ? list.map(hwCard).join('') : (isFiltered ? empty('ไม่พบการบ้านที่ค้นหา', 'ลองล้างตัวกรองหรือใช้คำค้นอื่น', { label: 'ล้างตัวกรอง', onclick: 'resetHomeworkFilters()' }) : empty('ยังไม่มีการบ้าน', 'เชื่อม Google Sheet หรือให้ Admin เพิ่มรายการ'))}</div>`;
   $('#hwSearch').addEventListener('input', e => { state.search = e.target.value; renderHomework(); });
   $('#filterSubject').addEventListener('change', e => { state.filter = e.target.value; renderHomework(); });
   $('#sortHw').addEventListener('change', e => { state.sort = e.target.value; renderHomework(); });
@@ -341,8 +364,8 @@ function hwCard(hw) {
       ${hw.description ? `<div class="hint" style="margin-top:8px">${esc(hw.description).slice(0, 120)}</div>` : ''}
     </div>
     <div class="row-actions admin-action">
-      <button class="btn ghost mini" onclick="editHomework('${esc(hw.id)}')">แก้ไข</button>
-      <button class="btn danger mini" onclick="deleteHomework('${esc(hw.id)}')">ลบ</button>
+      <button class="btn ghost mini" onclick="editHomework('${esc(hw.id)}')" aria-label="แก้ไขการบ้าน ${esc(hw.title)}">แก้ไข</button>
+      <button class="btn danger mini" onclick="deleteHomework('${esc(hw.id)}')" aria-label="ลบการบ้าน ${esc(hw.title)}">ลบ</button>
     </div>
   </article>`;
 }
@@ -507,7 +530,7 @@ function renderCalendar() {
     const ds = d.toISOString().slice(0, 10);
     const hws = state.homeworks.filter(h => h.dueDate === ds);
     const evs = state.events.filter(e => e.start <= ds && (!e.end || e.end >= ds));
-    html += `<button class="cal-day ${d.getMonth() !== m ? 'muted' : ''} ${ds === todayStr() ? 'today' : ''}" onclick="openDay('${ds}')">
+    html += `<button class="cal-day ${d.getMonth() !== m ? 'muted' : ''} ${ds === todayStr() ? 'today' : ''}" onclick="openDay('${ds}')" aria-label="${thaiDate(ds)}">
       <b>${d.getDate()}</b><div class="dots">${hws.map(() => '<i class="dot hw"></i>').join('')}${evs.map(() => '<i class="dot"></i>').join('')}</div>
     </button>`;
     d.setDate(d.getDate() + 1);
@@ -1014,8 +1037,12 @@ function field(label, id, value = '', type = 'text') {
   return `<div><label class="label" for="${id}">${label}</label><input id="${id}" class="field" type="${type}" value="${esc(value)}"></div>`;
 }
 
-function empty(title, body) {
-  return `<div class="empty"><strong>${esc(title)}</strong>${body ? `<span>${esc(body)}</span>` : ''}</div>`;
+function empty(title, body, action = null) {
+  return `<div class="empty">
+    <strong>${esc(title)}</strong>
+    ${body ? `<span>${esc(body)}</span>` : ''}
+    ${action ? `<button class="btn ghost mini" onclick="${action.onclick}">${esc(action.label)}</button>` : ''}
+  </div>`;
 }
 
 function openSidebar() { $('#sidebar').classList.add('open'); $('#sidebarOverlay').classList.add('open'); }
@@ -1030,7 +1057,7 @@ function bindChrome() {
   $('#sidebarOverlay').addEventListener('click', closeSidebar);
   $('#themeToggle').addEventListener('click', () => {
     settings.theme = settings.theme === 'light' ? 'dark' : 'light';
-    document.body.classList.toggle('light', settings.theme === 'light');
+    updateThemeUI();
     saveLocal();
   });
   $('#adminBtn').addEventListener('click', openAdminPin);
