@@ -13,3 +13,11 @@ Encapsulated app logic in an IIFE to prevent console-based state manipulation. T
 ## 2025-05-14 - Visual Noise Reduction via Conditional Badges
 **Learning:** Constant "0" badges in navigation items create visual clutter and can be perceived as an "error" or a "missing piece" by users. Hiding the badge entirely when there are no items (count is 0) improves focus and makes the interface feel cleaner.
 **Action:** When implementing badges for task lists or notifications, ensure they are conditionally rendered or hidden when the count is zero.
+
+## 2025-05-15 - Contextual Empty States
+**Learning:** An "empty state" is a lost opportunity if it doesn't provide a clear path forward. Adding a CTA button (e.g., "Sync Now", "Clear Filters") directly within the empty state container significantly improves UX flow compared to just showing a message.
+**Action:** Always provide a contextual CTA button in empty states to guide the user's next action.
+
+## 2025-05-15 - Accessible Dense Data (Calendar)
+**Learning:** Visual-heavy components like calendars are often opaque to screen readers. Providing a detailed `aria-label` for each interactive date cell (e.g., "May 15: 2 tasks, 1 event") makes the UI navigable and informative for all users.
+**Action:** Ensure grid-based or dense visual components have descriptive, dynamic ARIA labels for their interactive elements.
