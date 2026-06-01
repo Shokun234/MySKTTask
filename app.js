@@ -85,6 +85,13 @@ const uid = () => `${Date.now()}${Math.random().toString(16).slice(2, 8)}`;
 const todayStr = () => new Date().toISOString().slice(0, 10);
 const isAdmin = () => adminMode;
 const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+const safeId = id => String(id || '').replace(/[^a-zA-Z0-9-_]/g, '');
+const safeUrl = url => {
+  const s = String(url || '').trim();
+  if (!s) return 'about:blank';
+  const ok = /^(https?|mailto|tel):/i.test(s) || s.startsWith('/') || s.startsWith('#');
+  return esc(ok ? s : 'about:blank');
+};
 async function sha256(message) {
   const msgUint8 = new TextEncoder().encode(message);
   const hashBuffer = await crypto.subtle.digest('SHA-256', msgUint8);
@@ -195,6 +202,12 @@ function navigate(page) {
   render();
 }
 window.navigate = navigate;
+window.isAdmin = isAdmin;
+window.safeId = safeId;
+window.safeUrl = safeUrl;
+window.pullSheet = pullSheet;
+window.editSummary = editSummary;
+window.editEvent = editEvent;
 
 function render() {
   renderAdminAccess();
@@ -236,7 +249,7 @@ function renderDashboard() {
     <div class="grid two-col">
       <div class="card">
         <div class="card-head"><div class="card-title">การบ้านที่ต้องส่งเร็ว ๆ นี้</div></div>
-        <div class="card-body"><div class="list">${soon.length ? soon.map(hwCard).join('') : empty('ยังไม่มีการบ้าน', 'เชื่อม Google Sheet หรือให้ Admin เพิ่มรายการ')}</div></div>
+        <div class="card-body"><div class="list">${soon.length ? soon.map(hwCard).join('') : empty('ยังไม่มีการบ้าน', 'เชื่อม Google Sheet หรือให้ Admin เพิ่มรายการ', { label: '🔄 ซิงค์ตอนนี้', onclick: 'pullSheet()' })}</div></div>
       </div>
       <div class="card">
         <div class="card-head"><div class="card-title">กิจกรรมเดือนนี้</div></div>
@@ -326,10 +339,11 @@ function hwCard(hw) {
   const due = getDueState(hw);
   const attachments = parseJson(hw.attachments);
   const selected = state.selected.has(hw.id);
-  return `<article class="hw ${due}" data-id="${esc(hw.id)}">
-    <input type="checkbox" ${selected ? 'checked' : ''} onchange="toggleSelect('${esc(hw.id)}', this.checked)" class="admin-action" aria-label="เลือกการบ้าน">
-    <button class="check ${hw.done ? 'checked' : ''}" onclick="toggleDone('${esc(hw.id)}')" aria-label="${hw.done ? 'ทำเครื่องหมายว่ายังไม่เสร็จ' : 'ทำเครื่องหมายว่าเสร็จแล้ว'}">${hw.done ? '✓' : ''}</button>
-    <div class="hw-main" onclick="openHomework('${esc(hw.id)}')" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' ')openHomework('${esc(hw.id)}')" aria-label="ดูรายละเอียดการบ้าน">
+  const sid = safeId(hw.id);
+  return `<article class="hw ${due}" data-id="${sid}">
+    <input type="checkbox" ${selected ? 'checked' : ''} onchange="toggleSelect(this.closest('.hw').dataset.id, this.checked)" class="admin-action" aria-label="เลือกการบ้าน">
+    <button class="check ${hw.done ? 'checked' : ''}" onclick="toggleDone(this.closest('.hw').dataset.id)" aria-label="${hw.done ? 'ทำเครื่องหมายว่ายังไม่เสร็จ' : 'ทำเครื่องหมายว่าเสร็จแล้ว'}">${hw.done ? '✓' : ''}</button>
+    <div class="hw-main" onclick="openHomework(this.closest('.hw').dataset.id)" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' ')openHomework(this.closest('.hw').dataset.id)" aria-label="ดูรายละเอียดการบ้าน">
       <div class="hw-title">${esc(hw.title)}</div>
       <div class="meta">
         ${subjectPill(hw.subject)}
@@ -341,8 +355,8 @@ function hwCard(hw) {
       ${hw.description ? `<div class="hint" style="margin-top:8px">${esc(hw.description).slice(0, 120)}</div>` : ''}
     </div>
     <div class="row-actions admin-action">
-      <button class="btn ghost mini" onclick="editHomework('${esc(hw.id)}')">แก้ไข</button>
-      <button class="btn danger mini" onclick="deleteHomework('${esc(hw.id)}')">ลบ</button>
+      <button class="btn ghost mini" onclick="editHomework(this.closest('.hw').dataset.id)">แก้ไข</button>
+      <button class="btn danger mini" onclick="deleteHomework(this.closest('.hw').dataset.id)">ลบ</button>
     </div>
   </article>`;
 }
@@ -370,6 +384,7 @@ window.openHomework = id => {
   if (!hw) return;
   const attachments = parseJson(hw.attachments);
   const comments = parseJson(hw.comments);
+  const sid = safeId(id);
   showModal('รายละเอียดการบ้าน', `
     <div class="form-grid">
       <div><span class="label">วิชา</span>${subjectPill(hw.subject)}</div>
@@ -379,16 +394,17 @@ window.openHomework = id => {
     <span class="label">รายละเอียด</span><div class="summary-body">${esc(hw.description || '-')}</div>
     <div style="height:14px"></div>
     <span class="label">Attachments</span>
-    ${attachments.length ? attachments.map(a => `<a class="pill" href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.name || a.url)}</a>`).join(' ') : '<div class="hint">ไม่มีไฟล์แนบ</div>'}
+    ${attachments.length ? attachments.map(a => `<a class="pill" href="${safeUrl(a.url)}" target="_blank" rel="noopener">${esc(a.name || a.url)}</a>`).join(' ') : '<div class="hint">ไม่มีไฟล์แนบ</div>'}
     <div style="height:14px"></div>
     <span class="label">โน้ตส่วนตัว</span><div class="summary-body">${esc(hw.personalNotes || '-')}</div>
     <div style="height:14px"></div>
     <span class="label">ความคิดเห็น</span>${comments.length ? comments.map(c => `<div class="hw"><div class="hw-main"><b>${esc(c.name || 'Student')}</b><div class="hint">${thaiDate((c.at || '').slice(0,10))}</div><div>${esc(c.text)}</div></div></div>`).join('') : '<div class="hint">ยังไม่มีความคิดเห็น</div>'}
-  `, `<button class="btn ghost" onclick="closeModal()">ปิด</button><button class="btn primary admin-action" onclick="editHomework('${esc(id)}')">แก้ไข</button>`);
+  `, `<button class="btn ghost" onclick="closeModal()">ปิด</button><button class="btn primary admin-action" data-id="${sid}" onclick="editHomework(this.dataset.id)">แก้ไข</button>`);
   renderAdminAccess();
 };
 
 function deleteHomework(id) {
+  if (!isAdmin()) return openAdminPin();
   if (!confirm('ลบการบ้านนี้?')) return;
   const old = [...state.homeworks];
   const item = state.homeworks.find(h => h.id === id);
@@ -444,6 +460,7 @@ function editHomework(id = null) {
   if (!isAdmin()) return openAdminPin();
   const hw = id ? state.homeworks.find(h => h.id === id) : null;
   const item = hw || { id: '', title: '', subject: SUBJECTS[0], assignDate: todayStr(), dueDate: '', description: '', attachments: [], grade: '', personalNotes: '', comments: [], recurring: '' };
+  const sid = safeId(id || '');
   showModal(hw ? 'แก้ไขการบ้าน' : 'เพิ่มการบ้าน', `
     <div class="form-grid">
       ${field('หัวข้อ *','hwTitle', item.title)}
@@ -461,12 +478,13 @@ function editHomework(id = null) {
     </div>
     <div style="height:12px"></div>
     <label class="label">โน้ตส่วนตัว</label><textarea id="hwNotes">${esc(item.personalNotes || '')}</textarea>
-  `, `<button class="btn ghost" onclick="closeModal()">ยกเลิก</button><button class="btn primary" onclick="saveHomework('${esc(id || '')}')">บันทึก</button>`);
+  `, `<button class="btn ghost" onclick="closeModal()">ยกเลิก</button><button class="btn primary" data-id="${sid}" onclick="saveHomework(this.dataset.id)">บันทึก</button>`);
 }
 
 window.editHomework = editHomework;
 
 window.saveHomework = id => {
+  if (!isAdmin()) return openAdminPin();
   const title = $('#hwTitle').value.trim();
   const dueDate = $('#hwDue').value;
   if (!title || !dueDate) return toast('กรอกหัวข้อและวันส่ง', 'error');
@@ -546,7 +564,7 @@ function summaryCard(s) {
     <div class="summary-head"><div class="avatar">${esc((s.author || '?').slice(0,2))}</div><div><b>${esc(s.author || 'Student')}</b><div class="meta">${subjectPill(s.subject)}<span class="pill">${thaiDate((s.createdAt || todayStr()).slice(0,10))}</span></div></div></div>
     <div class="summary-title">${esc(s.title)}</div>
     <div class="summary-body">${esc(s.body)}</div>
-    ${s.link ? `<div style="margin-top:12px"><a class="pill" href="${esc(s.link)}" target="_blank" rel="noopener">เปิดลิงก์แนบ</a></div>` : ''}
+    ${s.link ? `<div style="margin-top:12px"><a class="pill" href="${safeUrl(s.link)}" target="_blank" rel="noopener">เปิดลิงก์แนบ</a></div>` : ''}
     ${quiz.length ? `<div class="study-block"><b>Quiz</b>${quiz.map((q, qi) => `<div style="margin-top:12px"><div>${qi + 1}. ${esc(q.q)}</div>${q.opts.map((o, oi) => `<button class="btn ghost quiz-option" onclick="answerQuiz(this,${oi},${Number(q.ans)})">${String.fromCharCode(65 + oi)}. ${esc(o)}</button>`).join('')}</div>`).join('')}</div>` : ''}
     ${flashcards.length ? `<div class="study-block"><b>Flashcards</b><div class="flash-grid">${flashcards.map(f => `<button class="flash" onclick="this.classList.toggle('flipped')"><span class="flash-inner"><span class="flash-front">${esc(f.front)}</span><span class="flash-back">${esc(f.back)}</span></span></button>`).join('')}</div></div>` : ''}
     <div class="study-block"><b>Comments</b>${comments.length ? comments.map(c => `<div class="hint" style="margin-top:8px"><b>${esc(c.name || 'Student')}</b>: ${esc(c.text)}</div>`).join('') : '<div class="hint">ยังไม่มีความคิดเห็น</div>'}</div>
@@ -771,6 +789,7 @@ function extractSheetId(input) {
 }
 
 async function pullSheet() {
+  if (!isAdmin()) return openAdminPin();
   if (!settings.sheetId) return toast('ใส่ Google Sheet URL หรือ ID ก่อน', 'error');
   const btn = $('#syncBtn');
   const originalText = btn.textContent;
@@ -868,6 +887,7 @@ function dateish(v) {
 }
 
 async function pushSheet() {
+  if (!isAdmin()) return openAdminPin();
   if (!settings.scriptUrl) return toast('ใส่ Apps Script Web App URL ก่อน', 'error');
   try {
     await fetch(settings.scriptUrl, {
@@ -893,6 +913,7 @@ function editEvent() {
 }
 
 window.saveEvent = () => {
+  if (!isAdmin()) return openAdminPin();
   const title = $('#evTitle').value.trim();
   if (!title || !$('#evStart').value) return toast('กรอกชื่อและวันเริ่ม', 'error');
   const item = { id: uid(), title, start: $('#evStart').value, end: $('#evEnd').value, type: $('#evType').value.trim() || 'activity', description: $('#evDesc').value.trim(), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
@@ -1014,8 +1035,12 @@ function field(label, id, value = '', type = 'text') {
   return `<div><label class="label" for="${id}">${label}</label><input id="${id}" class="field" type="${type}" value="${esc(value)}"></div>`;
 }
 
-function empty(title, body) {
-  return `<div class="empty"><strong>${esc(title)}</strong>${body ? `<span>${esc(body)}</span>` : ''}</div>`;
+function empty(title, body, action = null) {
+  return `<div class="empty">
+    <strong>${esc(title)}</strong>
+    ${body ? `<span>${esc(body)}</span>` : ''}
+    ${action ? `<button class="btn ghost mini" style="margin-top:12px" onclick="${action.onclick}">${esc(action.label)}</button>` : ''}
+  </div>`;
 }
 
 function openSidebar() { $('#sidebar').classList.add('open'); $('#sidebarOverlay').classList.add('open'); }
