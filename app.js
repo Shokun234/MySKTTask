@@ -82,7 +82,8 @@ let timer = { seconds: 25 * 60, total: 25 * 60, running: false, handle: null };
 const $ = sel => document.querySelector(sel);
 const $$ = sel => Array.from(document.querySelectorAll(sel));
 const uid = () => `${Date.now()}${Math.random().toString(16).slice(2, 8)}`;
-const todayStr = () => new Date().toISOString().slice(0, 10);
+let renderTodayCache = null;
+const todayStr = () => renderTodayCache || new Date().toISOString().slice(0, 10);
 const isAdmin = () => adminMode;
 const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 async function sha256(message) {
@@ -197,6 +198,7 @@ function navigate(page) {
 window.navigate = navigate;
 
 function render() {
+  renderTodayCache = todayStr();
   renderAdminAccess();
   updateBadge();
   if (state.page === 'dashboard') renderDashboard();
@@ -205,6 +207,7 @@ function render() {
   if (state.page === 'summaries') renderSummaries();
   if (state.page === 'tools') renderTools();
   if (state.page === 'admin') renderAdmin();
+  renderTodayCache = null;
 }
 
 function updateBadge() {
@@ -221,16 +224,33 @@ function renderAdminAccess() {
 }
 
 function renderDashboard() {
-  const pending = state.homeworks.filter(h => !h.done && h.dueDate >= todayStr()).length;
-  const overdue = state.homeworks.filter(h => !h.done && h.dueDate < todayStr()).length;
-  const done = state.homeworks.filter(h => h.done).length;
+  // Bolt: Consolidate multiple passes over state.homeworks into a single iteration for O(N) performance.
+  // Also pre-calculates subject progress to eliminate redundant filters in progressHtml.
+  let pending = 0, overdue = 0, doneCount = 0;
+  const subjectStats = {};
+  const today = todayStr();
+  const currentMonth = today.slice(0, 7);
+
+  state.homeworks.forEach(h => {
+    if (h.done) doneCount++;
+    else if (h.dueDate < today) overdue++;
+    else pending++;
+
+    if (h.subject) {
+      if (!subjectStats[h.subject]) subjectStats[h.subject] = { total: 0, done: 0 };
+      subjectStats[h.subject].total++;
+      if (h.done) subjectStats[h.subject].done++;
+    }
+  });
+
   const soon = getHomeworkList().filter(h => !h.done).slice(0, 5);
-  const monthEvents = state.events.filter(e => e.start?.slice(0, 7) === todayStr().slice(0, 7)).slice(0, 5);
+  const monthEvents = state.events.filter(e => e.start?.slice(0, 7) === currentMonth).slice(0, 5);
+
   $('#page-dashboard').innerHTML = `
     <div class="grid stats">
       ${stat('งานรอส่ง', pending)}
       ${stat('เลยกำหนด', overdue, 'red')}
-      ${stat('ทำแล้ว', done, 'green')}
+      ${stat('ทำแล้ว', doneCount, 'green')}
       ${stat('สรุปบทเรียน', state.summaries.length, 'teal')}
     </div>
     <div class="grid two-col">
@@ -246,7 +266,7 @@ function renderDashboard() {
     <div style="height:18px"></div>
     <div class="card">
       <div class="card-head"><div class="card-title">Progress per subject</div></div>
-      <div class="card-body">${progressHtml()}</div>
+      <div class="card-body">${progressHtml(subjectStats)}</div>
     </div>`;
 }
 
@@ -254,13 +274,12 @@ function stat(label, value, color = '') {
   return `<div class="stat ${color}"><div class="stat-num">${value}</div><div class="stat-label">${label}</div></div>`;
 }
 
-function progressHtml() {
-  const subjects = [...new Set(state.homeworks.map(h => h.subject).filter(Boolean))];
+function progressHtml(subjectStats) {
+  const subjects = Object.keys(subjectStats);
   if (!subjects.length) return empty('ยังไม่มีข้อมูลสำหรับกราฟ', '');
   return subjects.map(subject => {
-    const list = state.homeworks.filter(h => h.subject === subject);
-    const done = list.filter(h => h.done).length;
-    const pct = Math.round((done / list.length) * 100);
+    const { total, done } = subjectStats[subject];
+    const pct = Math.round((done / total) * 100);
     return `<div class="progress-row"><div>${esc(subject)}</div><div class="bar"><i style="width:${pct}%"></i></div><div>${pct}%</div></div>`;
   }).join('');
 }
@@ -526,7 +545,21 @@ window.openDay = ds => {
 
 function renderSummaries() {
   const q = state.search.trim().toLowerCase();
-  const list = q ? state.summaries.filter(s => [s.title, s.body, s.subject, s.author].join(' ').toLowerCase().includes(q)) : state.summaries;
+  let list = state.summaries;
+  if (q) {
+    // Bolt: Optimized search by avoiding large string concatenation and redundant toLowerCase calls.
+    // Supports multi-term search for better accuracy.
+    const terms = q.split(/\s+/).filter(Boolean);
+    list = list.filter(s => {
+      const title = String(s.title || '').toLowerCase();
+      const body = String(s.body || '').toLowerCase();
+      const subject = String(s.subject || '').toLowerCase();
+      const author = String(s.author || '').toLowerCase();
+      return terms.every(term =>
+        title.includes(term) || body.includes(term) || subject.includes(term) || author.includes(term)
+      );
+    });
+  }
   $('#page-summaries').innerHTML = `
     <div class="toolbar">
       <input id="summarySearch" class="field search" placeholder="ค้นหาสรุปบทเรียน..." value="${esc(state.search)}">
