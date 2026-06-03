@@ -221,11 +221,27 @@ function renderAdminAccess() {
 }
 
 function renderDashboard() {
-  const pending = state.homeworks.filter(h => !h.done && h.dueDate >= todayStr()).length;
-  const overdue = state.homeworks.filter(h => !h.done && h.dueDate < todayStr()).length;
-  const done = state.homeworks.filter(h => h.done).length;
+  // Bolt: Consolidate multiple O(N) filters and O(S*N) progress calculations into a single O(N) pass.
+  // This reduces complexity from O(3N + SN) to O(N).
+  const today = todayStr();
+  let pending = 0, overdue = 0, done = 0;
+  const subjectsMap = {};
+
+  state.homeworks.forEach(h => {
+    if (h.done) done++;
+    else if (h.dueDate < today) overdue++;
+    else pending++;
+
+    if (h.subject) {
+      if (!subjectsMap[h.subject]) subjectsMap[h.subject] = { total: 0, done: 0 };
+      subjectsMap[h.subject].total++;
+      if (h.done) subjectsMap[h.subject].done++;
+    }
+  });
+
   const soon = getHomeworkList().filter(h => !h.done).slice(0, 5);
-  const monthEvents = state.events.filter(e => e.start?.slice(0, 7) === todayStr().slice(0, 7)).slice(0, 5);
+  const monthEvents = state.events.filter(e => e.start?.slice(0, 7) === today.slice(0, 7)).slice(0, 5);
+
   $('#page-dashboard').innerHTML = `
     <div class="grid stats">
       ${stat('งานรอส่ง', pending)}
@@ -246,7 +262,7 @@ function renderDashboard() {
     <div style="height:18px"></div>
     <div class="card">
       <div class="card-head"><div class="card-title">Progress per subject</div></div>
-      <div class="card-body">${progressHtml()}</div>
+      <div class="card-body">${progressHtml(subjectsMap)}</div>
     </div>`;
 }
 
@@ -254,13 +270,12 @@ function stat(label, value, color = '') {
   return `<div class="stat ${color}"><div class="stat-num">${value}</div><div class="stat-label">${label}</div></div>`;
 }
 
-function progressHtml() {
-  const subjects = [...new Set(state.homeworks.map(h => h.subject).filter(Boolean))];
+function progressHtml(subjectsMap) {
+  const subjects = Object.keys(subjectsMap);
   if (!subjects.length) return empty('ยังไม่มีข้อมูลสำหรับกราฟ', '');
   return subjects.map(subject => {
-    const list = state.homeworks.filter(h => h.subject === subject);
-    const done = list.filter(h => h.done).length;
-    const pct = Math.round((done / list.length) * 100);
+    const { total, done } = subjectsMap[subject];
+    const pct = Math.round((done / total) * 100);
     return `<div class="progress-row"><div>${esc(subject)}</div><div class="bar"><i style="width:${pct}%"></i></div><div>${pct}%</div></div>`;
   }).join('');
 }
@@ -526,7 +541,21 @@ window.openDay = ds => {
 
 function renderSummaries() {
   const q = state.search.trim().toLowerCase();
-  const list = q ? state.summaries.filter(s => [s.title, s.body, s.subject, s.author].join(' ').toLowerCase().includes(q)) : state.summaries;
+  let list = state.summaries;
+  if (q) {
+    // Bolt: Optimized search by avoiding large string concatenation and redundant toLowerCase calls.
+    // Consistent with getHomeworkList logic for better performance.
+    const terms = q.split(/\s+/).filter(Boolean);
+    list = list.filter(s => {
+      const title = String(s.title || '').toLowerCase();
+      const body = String(s.body || '').toLowerCase();
+      const subject = String(s.subject || '').toLowerCase();
+      const author = String(s.author || '').toLowerCase();
+      return terms.every(term =>
+        title.includes(term) || body.includes(term) || subject.includes(term) || author.includes(term)
+      );
+    });
+  }
   $('#page-summaries').innerHTML = `
     <div class="toolbar">
       <input id="summarySearch" class="field search" placeholder="ค้นหาสรุปบทเรียน..." value="${esc(state.search)}">

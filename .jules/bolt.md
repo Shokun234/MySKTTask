@@ -5,3 +5,7 @@
 ## 2025-05-14 - Dangers of Naive Date Caching
 **Learning:** Caching a "today" date string in a global variable without an automatic invalidation strategy (e.g., at midnight) can lead to stale data if the application stays open for long periods.
 **Action:** Only cache such values within a single logical operation (like a render pass) or use a robust invalidation mechanism if global caching is necessary.
+
+## 2025-06-03 - Consolidating Derived Statistics
+**Learning:** Gathering multiple statistics (e.g., counts, grouped totals) from the same data source in separate O(N) passes or nested loops is inefficient. It leads to redundant iterations and increased CPU cycles.
+**Action:** Consolidate multiple derived array calculations into a single iteration pass (using `forEach` or `reduce`) to improve efficiency from O(kN) to O(N).
