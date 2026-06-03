@@ -236,7 +236,7 @@ function renderDashboard() {
     <div class="grid two-col">
       <div class="card">
         <div class="card-head"><div class="card-title">การบ้านที่ต้องส่งเร็ว ๆ นี้</div></div>
-        <div class="card-body"><div class="list">${soon.length ? soon.map(hwCard).join('') : empty('ยังไม่มีการบ้าน', 'เชื่อม Google Sheet หรือให้ Admin เพิ่มรายการ')}</div></div>
+        <div class="card-body"><div class="list">${soon.length ? soon.map(hwCard).join('') : empty('ยังไม่มีการบ้าน', 'เชื่อม Google Sheet หรือให้ Admin เพิ่มรายการ', { label: 'ซิงค์ข้อมูล', onclick: 'pullSheet()' })}</div></div>
       </div>
       <div class="card">
         <div class="card-head"><div class="card-title">กิจกรรมเดือนนี้</div></div>
@@ -256,13 +256,20 @@ function stat(label, value, color = '') {
 
 function progressHtml() {
   const subjects = [...new Set(state.homeworks.map(h => h.subject).filter(Boolean))];
-  if (!subjects.length) return empty('ยังไม่มีข้อมูลสำหรับกราฟ', '');
+  if (!subjects.length) return empty('ยังไม่มีข้อมูลสำหรับกราฟ', 'เพิ่มการบ้านเพื่อดูความคืบหน้า', { label: '+ เพิ่มการบ้าน', onclick: 'editHomework()' });
   return subjects.map(subject => {
     const list = state.homeworks.filter(h => h.subject === subject);
     const done = list.filter(h => h.done).length;
     const pct = Math.round((done / list.length) * 100);
     return `<div class="progress-row"><div>${esc(subject)}</div><div class="bar"><i style="width:${pct}%"></i></div><div>${pct}%</div></div>`;
   }).join('');
+}
+
+function resetHomeworkFilters() {
+  state.search = '';
+  state.filter = 'all';
+  if (state.page === 'homework') renderHomework();
+  if (state.page === 'summaries') renderSummaries();
 }
 
 function renderHomework() {
@@ -283,7 +290,7 @@ function renderHomework() {
       <button class="btn danger admin-action" id="bulkDelete">ลบที่เลือก</button>
     </div>
     <div class="hint" style="margin-bottom:12px">เลือก checkbox หลายรายการเพื่อทำ bulk actions ได้</div>
-    <div class="list">${list.length ? list.map(hwCard).join('') : empty('ไม่พบการบ้าน', 'ลองเปลี่ยนคำค้นหรือเชื่อมต่อ Google Sheet')}</div>`;
+    <div class="list">${list.length ? list.map(hwCard).join('') : (state.search || state.filter !== 'all' ? empty('ไม่พบการบ้านที่ค้นหา', 'ลองใช้คำค้นอื่นหรือล้างการกรอง', { label: 'ล้างการค้นหา', onclick: 'resetHomeworkFilters()' }) : empty('ยังไม่มีการบ้าน', 'ซิงค์จาก Google Sheet หรือเพิ่มรายการใหม่', { label: 'ซิงค์ข้อมูล', onclick: 'pullSheet()' }))}</div>`;
   $('#hwSearch').addEventListener('input', e => { state.search = e.target.value; renderHomework(); });
   $('#filterSubject').addEventListener('change', e => { state.filter = e.target.value; renderHomework(); });
   $('#sortHw').addEventListener('change', e => { state.sort = e.target.value; renderHomework(); });
@@ -365,6 +372,9 @@ function toggleDone(id) {
 }
 
 window.toggleDone = toggleDone;
+window.resetHomeworkFilters = resetHomeworkFilters;
+window.pullSheet = pullSheet;
+window.editSummary = editSummary;
 window.openHomework = id => {
   const hw = state.homeworks.find(h => h.id === id);
   if (!hw) return;
@@ -532,7 +542,7 @@ function renderSummaries() {
       <input id="summarySearch" class="field search" placeholder="ค้นหาสรุปบทเรียน..." value="${esc(state.search)}">
       <button class="btn primary" id="addSummaryBtn">+ เพิ่มสรุปบทเรียน</button>
     </div>
-    ${list.length ? list.map(summaryCard).join('') : empty('ยังไม่มีสรุปบทเรียน', 'กดเพิ่มสรุปบทเรียนเพื่อโพสต์')}
+    ${list.length ? list.map(summaryCard).join('') : (state.search ? empty('ไม่พบสรุปที่ค้นหา', 'ลองใช้คำค้นอื่น', { label: 'ล้างการค้นหา', onclick: 'resetHomeworkFilters()' }) : empty('ยังไม่มีสรุปบทเรียน', 'กดเพิ่มสรุปบทเรียนเพื่อโพสต์คนแรก!', { label: '+ เพิ่มสรุป', onclick: 'editSummary()' }))}
   `;
   $('#summarySearch').addEventListener('input', e => { state.search = e.target.value; renderSummaries(); });
   $('#addSummaryBtn').addEventListener('click', editSummary);
@@ -1014,8 +1024,13 @@ function field(label, id, value = '', type = 'text') {
   return `<div><label class="label" for="${id}">${label}</label><input id="${id}" class="field" type="${type}" value="${esc(value)}"></div>`;
 }
 
-function empty(title, body) {
-  return `<div class="empty"><strong>${esc(title)}</strong>${body ? `<span>${esc(body)}</span>` : ''}</div>`;
+function empty(title, body, action = null) {
+  let html = `<div class="empty"><strong>${esc(title)}</strong>${body ? `<span>${esc(body)}</span>` : ''}`;
+  if (action && action.label && action.onclick) {
+    html += `<button class="btn ghost mini" style="margin-top:12px" onclick="${action.onclick}">${esc(action.label)}</button>`;
+  }
+  html += `</div>`;
+  return html;
 }
 
 function openSidebar() { $('#sidebar').classList.add('open'); $('#sidebarOverlay').classList.add('open'); }
