@@ -13,3 +13,7 @@ Encapsulated app logic in an IIFE to prevent console-based state manipulation. T
 ## 2025-05-14 - Visual Noise Reduction via Conditional Badges
 **Learning:** Constant "0" badges in navigation items create visual clutter and can be perceived as an "error" or a "missing piece" by users. Hiding the badge entirely when there are no items (count is 0) improves focus and makes the interface feel cleaner.
 **Action:** When implementing badges for task lists or notifications, ensure they are conditionally rendered or hidden when the count is zero.
+
+## 2025-05-22 - Actionable Empty States
+**Learning:** Empty states without clear next steps are UX dead-ends. Providing a relevant call-to-action (CTA) button within the empty state container (e.g., "Clear Search" or "Sync Now") dramatically improves flow and helps users recover from "no results" situations without having to scan the entire toolbar again.
+**Action:** Always include a helpful CTA button in empty state components that guides the user toward the most likely next step.
