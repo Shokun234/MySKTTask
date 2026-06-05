@@ -84,7 +84,23 @@ const $$ = sel => Array.from(document.querySelectorAll(sel));
 const uid = () => `${Date.now()}${Math.random().toString(16).slice(2, 8)}`;
 const todayStr = () => new Date().toISOString().slice(0, 10);
 const isAdmin = () => adminMode;
+window.isAdmin = isAdmin;
 const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+const safeId = id => String(id || '').replace(/[^a-zA-Z0-9-_]/g, '');
+window.safeId = safeId;
+window.pullSheet = pullSheet;
+window.pushSheet = pushSheet;
+const safeUrl = url => {
+  if (!url) return 'about:blank';
+  try {
+    const u = new URL(url, window.location.href);
+    if (['http:', 'https:', 'mailto:', 'tel:'].includes(u.protocol) || url.startsWith('/') || url.startsWith('#')) {
+      return esc(url);
+    }
+  } catch (e) {}
+  return 'about:blank';
+};
+window.safeUrl = safeUrl;
 async function sha256(message) {
   const msgUint8 = new TextEncoder().encode(message);
   const hashBuffer = await crypto.subtle.digest('SHA-256', msgUint8);
@@ -123,6 +139,7 @@ function logAction(action, type, item = {}) {
 }
 
 function toast(message, type = 'info', action = null) {
+  if (window.onToast) window.onToast(message, type);
   const el = document.createElement('div');
   el.className = `toast ${type}`;
 
@@ -379,7 +396,7 @@ window.openHomework = id => {
     <span class="label">รายละเอียด</span><div class="summary-body">${esc(hw.description || '-')}</div>
     <div style="height:14px"></div>
     <span class="label">Attachments</span>
-    ${attachments.length ? attachments.map(a => `<a class="pill" href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.name || a.url)}</a>`).join(' ') : '<div class="hint">ไม่มีไฟล์แนบ</div>'}
+    ${attachments.length ? attachments.map(a => `<a class="pill" href="${safeUrl(a.url)}" target="_blank" rel="noopener">${esc(a.name || a.url)}</a>`).join(' ') : '<div class="hint">ไม่มีไฟล์แนบ</div>'}
     <div style="height:14px"></div>
     <span class="label">โน้ตส่วนตัว</span><div class="summary-body">${esc(hw.personalNotes || '-')}</div>
     <div style="height:14px"></div>
@@ -389,6 +406,7 @@ window.openHomework = id => {
 };
 
 function deleteHomework(id) {
+  if (!isAdmin()) return toast('ต้องเป็น Admin เพื่อลบข้อมูล', 'error');
   if (!confirm('ลบการบ้านนี้?')) return;
   const old = [...state.homeworks];
   const item = state.homeworks.find(h => h.id === id);
@@ -467,6 +485,7 @@ function editHomework(id = null) {
 window.editHomework = editHomework;
 
 window.saveHomework = id => {
+  if (!isAdmin()) return toast('ต้องเป็น Admin เพื่อบันทึกข้อมูล', 'error');
   const title = $('#hwTitle').value.trim();
   const dueDate = $('#hwDue').value;
   if (!title || !dueDate) return toast('กรอกหัวข้อและวันส่ง', 'error');
@@ -546,7 +565,7 @@ function summaryCard(s) {
     <div class="summary-head"><div class="avatar">${esc((s.author || '?').slice(0,2))}</div><div><b>${esc(s.author || 'Student')}</b><div class="meta">${subjectPill(s.subject)}<span class="pill">${thaiDate((s.createdAt || todayStr()).slice(0,10))}</span></div></div></div>
     <div class="summary-title">${esc(s.title)}</div>
     <div class="summary-body">${esc(s.body)}</div>
-    ${s.link ? `<div style="margin-top:12px"><a class="pill" href="${esc(s.link)}" target="_blank" rel="noopener">เปิดลิงก์แนบ</a></div>` : ''}
+    ${s.link ? `<div style="margin-top:12px"><a class="pill" href="${safeUrl(s.link)}" target="_blank" rel="noopener">เปิดลิงก์แนบ</a></div>` : ''}
     ${quiz.length ? `<div class="study-block"><b>Quiz</b>${quiz.map((q, qi) => `<div style="margin-top:12px"><div>${qi + 1}. ${esc(q.q)}</div>${q.opts.map((o, oi) => `<button class="btn ghost quiz-option" onclick="answerQuiz(this,${oi},${Number(q.ans)})">${String.fromCharCode(65 + oi)}. ${esc(o)}</button>`).join('')}</div>`).join('')}</div>` : ''}
     ${flashcards.length ? `<div class="study-block"><b>Flashcards</b><div class="flash-grid">${flashcards.map(f => `<button class="flash" onclick="this.classList.toggle('flipped')"><span class="flash-inner"><span class="flash-front">${esc(f.front)}</span><span class="flash-back">${esc(f.back)}</span></span></button>`).join('')}</div></div>` : ''}
     <div class="study-block"><b>Comments</b>${comments.length ? comments.map(c => `<div class="hint" style="margin-top:8px"><b>${esc(c.name || 'Student')}</b>: ${esc(c.text)}</div>`).join('') : '<div class="hint">ยังไม่มีความคิดเห็น</div>'}</div>
@@ -771,6 +790,7 @@ function extractSheetId(input) {
 }
 
 async function pullSheet() {
+  if (!isAdmin()) return toast('ต้องเป็น Admin เพื่อดึงข้อมูล', 'error');
   if (!settings.sheetId) return toast('ใส่ Google Sheet URL หรือ ID ก่อน', 'error');
   const btn = $('#syncBtn');
   const originalText = btn.textContent;
@@ -868,6 +888,7 @@ function dateish(v) {
 }
 
 async function pushSheet() {
+  if (!isAdmin()) return toast('ต้องเป็น Admin เพื่อส่งข้อมูล', 'error');
   if (!settings.scriptUrl) return toast('ใส่ Apps Script Web App URL ก่อน', 'error');
   try {
     await fetch(settings.scriptUrl, {
@@ -893,6 +914,7 @@ function editEvent() {
 }
 
 window.saveEvent = () => {
+  if (!isAdmin()) return toast('ต้องเป็น Admin เพื่อบันทึกข้อมูล', 'error');
   const title = $('#evTitle').value.trim();
   if (!title || !$('#evStart').value) return toast('กรอกชื่อและวันเริ่ม', 'error');
   const item = { id: uid(), title, start: $('#evStart').value, end: $('#evEnd').value, type: $('#evType').value.trim() || 'activity', description: $('#evDesc').value.trim(), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
@@ -1011,7 +1033,8 @@ function showModal(title, body, foot = '<button class="btn ghost" onclick="close
 window.closeModal = () => { $('#modalRoot').innerHTML = ''; };
 
 function field(label, id, value = '', type = 'text') {
-  return `<div><label class="label" for="${id}">${label}</label><input id="${id}" class="field" type="${type}" value="${esc(value)}"></div>`;
+  const sid = safeId(id);
+  return `<div><label class="label" for="${sid}">${esc(label)}</label><input id="${sid}" class="field" type="${type}" value="${esc(value)}"></div>`;
 }
 
 function empty(title, body) {
