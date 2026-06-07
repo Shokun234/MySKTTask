@@ -84,6 +84,7 @@ const $$ = sel => Array.from(document.querySelectorAll(sel));
 const uid = () => `${Date.now()}${Math.random().toString(16).slice(2, 8)}`;
 const todayStr = () => new Date().toISOString().slice(0, 10);
 const isAdmin = () => adminMode;
+window.isAdmin = isAdmin;
 const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 async function sha256(message) {
   const msgUint8 = new TextEncoder().encode(message);
@@ -236,7 +237,7 @@ function renderDashboard() {
     <div class="grid two-col">
       <div class="card">
         <div class="card-head"><div class="card-title">การบ้านที่ต้องส่งเร็ว ๆ นี้</div></div>
-        <div class="card-body"><div class="list">${soon.length ? soon.map(hwCard).join('') : empty('ยังไม่มีการบ้าน', 'เชื่อม Google Sheet หรือให้ Admin เพิ่มรายการ')}</div></div>
+        <div class="card-body"><div class="list">${soon.length ? soon.map(hwCard).join('') : empty('ยังไม่มีการบ้าน', 'เชื่อม Google Sheet หรือให้ Admin เพิ่มรายการ', { label: 'ไปที่ Admin', fnName: 'navigate', arg: 'admin' })}</div></div>
       </div>
       <div class="card">
         <div class="card-head"><div class="card-title">กิจกรรมเดือนนี้</div></div>
@@ -267,9 +268,10 @@ function progressHtml() {
 
 function renderHomework() {
   const list = getHomeworkList();
+  const isFiltered = state.search || state.filter !== 'all';
   $('#page-homework').innerHTML = `
     <div class="toolbar">
-      <input id="hwSearch" class="field search" placeholder="ค้นหาการบ้าน วิชา รายละเอียด หรือโน้ต..." value="${esc(state.search)}">
+      <input id="hwSearch" class="field search" placeholder="ค้นหาการบ้าน วิชา รายละเอียด หรือโน้ต..." value="${esc(state.search)}" aria-label="ค้นหาการบ้าน">
       <select id="filterSubject" class="select" style="max-width:210px">
         <option value="all">ทุกวิชา</option>${SUBJECTS.map(s => `<option value="${esc(s)}" ${state.filter === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}
       </select>
@@ -283,7 +285,7 @@ function renderHomework() {
       <button class="btn danger admin-action" id="bulkDelete">ลบที่เลือก</button>
     </div>
     <div class="hint" style="margin-bottom:12px">เลือก checkbox หลายรายการเพื่อทำ bulk actions ได้</div>
-    <div class="list">${list.length ? list.map(hwCard).join('') : empty('ไม่พบการบ้าน', 'ลองเปลี่ยนคำค้นหรือเชื่อมต่อ Google Sheet')}</div>`;
+    <div class="list">${list.length ? list.map(hwCard).join('') : empty('ไม่พบการบ้าน', isFiltered ? 'ลองเปลี่ยนคำค้นหรือล้างตัวกรอง' : 'เชื่อมต่อ Google Sheet', isFiltered ? { label: 'ล้างการค้นหา', fnName: 'resetHomeworkFilters' } : null)}</div>`;
   $('#hwSearch').addEventListener('input', e => { state.search = e.target.value; renderHomework(); });
   $('#filterSubject').addEventListener('change', e => { state.filter = e.target.value; renderHomework(); });
   $('#sortHw').addEventListener('change', e => { state.sort = e.target.value; renderHomework(); });
@@ -341,8 +343,8 @@ function hwCard(hw) {
       ${hw.description ? `<div class="hint" style="margin-top:8px">${esc(hw.description).slice(0, 120)}</div>` : ''}
     </div>
     <div class="row-actions admin-action">
-      <button class="btn ghost mini" onclick="editHomework('${esc(hw.id)}')">แก้ไข</button>
-      <button class="btn danger mini" onclick="deleteHomework('${esc(hw.id)}')">ลบ</button>
+      <button class="btn ghost mini" onclick="editHomework('${esc(hw.id)}')" aria-label="แก้ไขการบ้าน: ${esc(hw.title)}">แก้ไข</button>
+      <button class="btn danger mini" onclick="deleteHomework('${esc(hw.id)}')" aria-label="ลบการบ้าน: ${esc(hw.title)}">ลบ</button>
     </div>
   </article>`;
 }
@@ -529,7 +531,7 @@ function renderSummaries() {
   const list = q ? state.summaries.filter(s => [s.title, s.body, s.subject, s.author].join(' ').toLowerCase().includes(q)) : state.summaries;
   $('#page-summaries').innerHTML = `
     <div class="toolbar">
-      <input id="summarySearch" class="field search" placeholder="ค้นหาสรุปบทเรียน..." value="${esc(state.search)}">
+      <input id="summarySearch" class="field search" placeholder="ค้นหาสรุปบทเรียน..." value="${esc(state.search)}" aria-label="ค้นหาสรุปบทเรียน">
       <button class="btn primary" id="addSummaryBtn">+ เพิ่มสรุปบทเรียน</button>
     </div>
     ${list.length ? list.map(summaryCard).join('') : empty('ยังไม่มีสรุปบทเรียน', 'กดเพิ่มสรุปบทเรียนเพื่อโพสต์')}
@@ -771,7 +773,7 @@ function extractSheetId(input) {
 }
 
 async function pullSheet() {
-  if (!settings.sheetId) return toast('ใส่ Google Sheet URL หรือ ID ก่อน', 'error');
+  if (!settings.sheetId) return toast('ใส่ Google Sheet URL หรือ ID ก่อน', 'error', { label: 'ไปที่ Admin', fn: () => navigate('admin') });
   const btn = $('#syncBtn');
   const originalText = btn.textContent;
   btn.disabled = true;
@@ -1014,9 +1016,20 @@ function field(label, id, value = '', type = 'text') {
   return `<div><label class="label" for="${id}">${label}</label><input id="${id}" class="field" type="${type}" value="${esc(value)}"></div>`;
 }
 
-function empty(title, body) {
-  return `<div class="empty"><strong>${esc(title)}</strong>${body ? `<span>${esc(body)}</span>` : ''}</div>`;
+function empty(title, body, action = null) {
+  let html = `<div class="empty"><strong>${esc(title)}</strong>${body ? `<span>${esc(body)}</span>` : ''}`;
+  if (action) {
+    html += `<button class="btn primary" style="margin-top:12px" onclick="${action.fnName}(${action.arg ? `'${esc(action.arg)}'` : ''})">${esc(action.label)}</button>`;
+  }
+  html += `</div>`;
+  return html;
 }
+
+window.resetHomeworkFilters = () => {
+  state.search = '';
+  state.filter = 'all';
+  render();
+};
 
 function openSidebar() { $('#sidebar').classList.add('open'); $('#sidebarOverlay').classList.add('open'); }
 function closeSidebar() { $('#sidebar').classList.remove('open'); $('#sidebarOverlay').classList.remove('open'); }
