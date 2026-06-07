@@ -13,3 +13,11 @@ Encapsulated app logic in an IIFE to prevent console-based state manipulation. T
 ## 2025-05-14 - Visual Noise Reduction via Conditional Badges
 **Learning:** Constant "0" badges in navigation items create visual clutter and can be perceived as an "error" or a "missing piece" by users. Hiding the badge entirely when there are no items (count is 0) improves focus and makes the interface feel cleaner.
 **Action:** When implementing badges for task lists or notifications, ensure they are conditionally rendered or hidden when the count is zero.
+
+## 2025-05-16 - Contextual ARIA Labels in Lists
+**Learning:** Icon-only buttons in a list (like Edit/Delete) must have `aria-label` attributes that include the item's unique identifier or title. Without this context, screen reader users hear multiple "Edit" buttons without knowing which item they affect.
+**Action:** Always include the item's title in the `aria-label` of action buttons within a list or table.
+
+## 2025-05-16 - Eliminating UX Dead Ends with Actionable Empty States
+**Learning:** Empty states (no search results, no data) are often dead ends. Adding a context-aware CTA button (e.g., "Clear Search" or "Link Google Sheet") significantly improves the flow by giving users an immediate next step.
+**Action:** Implement an `empty()` helper that supports optional action buttons, and use it to provide recovery paths in search results and onboarding.
