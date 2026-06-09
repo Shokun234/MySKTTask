@@ -26,16 +26,16 @@
       </div>
 
       <nav class="nav">
-        <button class="nav-item active" data-page="dashboard" aria-current="page"><span>🏠</span>แดชบอร์ด</button>
-        <button class="nav-item" data-page="homework"><span>📝</span>การบ้าน <b id="hwBadge" style="display: none">0</b></button>
-        <button class="nav-item" data-page="calendar"><span>📅</span>ปฏิทิน</button>
-        <button class="nav-item" data-page="summaries"><span>💬</span>สรุปบทเรียน</button>
-        <button class="nav-item" data-page="tools"><span>⏱️</span>เครื่องมืออ่านหนังสือ</button>
-        <button class="nav-item admin-only" data-page="admin"><span>⚙️</span>Admin</button>
+        <button class="nav-item active" data-page="dashboard" aria-current="page"><span aria-hidden="true">🏠</span>แดชบอร์ด</button>
+        <button class="nav-item" data-page="homework"><span aria-hidden="true">📝</span>การบ้าน <b id="hwBadge" style="display: none">0</b></button>
+        <button class="nav-item" data-page="calendar"><span aria-hidden="true">📅</span>ปฏิทิน</button>
+        <button class="nav-item" data-page="summaries"><span aria-hidden="true">💬</span>สรุปบทเรียน</button>
+        <button class="nav-item" data-page="tools"><span aria-hidden="true">⏱️</span>เครื่องมืออ่านหนังสือ</button>
+        <button class="nav-item admin-only" data-page="admin"><span aria-hidden="true">⚙️</span>Admin</button>
       </nav>
 
       <div class="sidebar-foot">
-        <button id="themeToggle" class="switch-row" type="button">
+        <button id="themeToggle" class="switch-row" type="button" aria-label="เปลี่ยนธีม มืด/สว่าง">
           <span>Dark / Light</span>
           <span class="switch"><i></i></span>
         </button>
@@ -50,9 +50,9 @@
           <p id="pageHint">ดูงานค้าง ส่งเร็ว และความคืบหน้า</p>
         </div>
         <div class="topbar-actions">
-          <button id="syncBtn" class="btn ghost" type="button">🔄 ซิงค์ Sheets</button>
-          <button id="adminBtn" class="btn ghost" type="button">🔐 Admin</button>
-          <button id="addHwBtn" class="btn primary admin-action" type="button">+ เพิ่มการบ้าน</button>
+          <button id="syncBtn" class="btn ghost" type="button" aria-label="ซิงค์ข้อมูลกับ Google Sheets">🔄 ซิงค์ Sheets</button>
+          <button id="adminBtn" class="btn ghost" type="button" aria-label="เข้าสู่โหมดผู้ดูแลระบบ">🔐 Admin</button>
+          <button id="addHwBtn" class="btn primary admin-action" type="button" aria-label="เพิ่มข้อมูลการบ้านใหม่">+ เพิ่มการบ้าน</button>
         </div>
       </header>
 
