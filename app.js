@@ -283,7 +283,7 @@ function renderHomework() {
       <button class="btn danger admin-action" id="bulkDelete">ลบที่เลือก</button>
     </div>
     <div class="hint" style="margin-bottom:12px">เลือก checkbox หลายรายการเพื่อทำ bulk actions ได้</div>
-    <div class="list">${list.length ? list.map(hwCard).join('') : empty('ไม่พบการบ้าน', 'ลองเปลี่ยนคำค้นหรือเชื่อมต่อ Google Sheet')}</div>`;
+    <div class="list">${list.length ? list.map(hwCard).join('') : (state.search || state.filter !== 'all' ? empty('ไม่พบการบ้าน', 'ลองเปลี่ยนคำค้นหาหรือล้างตัวกรอง', { label: 'ล้างตัวกรอง', fnName: 'resetHomeworkFilters' }) : empty('ยังไม่มีการบ้าน', 'เชื่อมต่อ Google Sheet เพื่อดึงข้อมูลล่าสุด', { label: 'ซิงค์จาก Sheets', fnName: 'pullSheet' }))}</div>`;
   $('#hwSearch').addEventListener('input', e => { state.search = e.target.value; renderHomework(); });
   $('#filterSubject').addEventListener('change', e => { state.filter = e.target.value; renderHomework(); });
   $('#sortHw').addEventListener('change', e => { state.sort = e.target.value; renderHomework(); });
@@ -349,6 +349,17 @@ function hwCard(hw) {
 
 window.toggleSelect = (id, checked) => {
   checked ? state.selected.add(id) : state.selected.delete(id);
+};
+
+window.resetHomeworkFilters = () => {
+  state.search = '';
+  state.filter = 'all';
+  render();
+};
+
+window.resetSummarySearch = () => {
+  state.search = '';
+  render();
 };
 
 function toggleDone(id) {
@@ -532,7 +543,7 @@ function renderSummaries() {
       <input id="summarySearch" class="field search" placeholder="ค้นหาสรุปบทเรียน..." value="${esc(state.search)}">
       <button class="btn primary" id="addSummaryBtn">+ เพิ่มสรุปบทเรียน</button>
     </div>
-    ${list.length ? list.map(summaryCard).join('') : empty('ยังไม่มีสรุปบทเรียน', 'กดเพิ่มสรุปบทเรียนเพื่อโพสต์')}
+    ${list.length ? list.map(summaryCard).join('') : (state.search ? empty('ไม่พบสรุปบทเรียน', 'ลองเปลี่ยนคำค้นหาหรือล้างตัวกรอง', { label: 'ล้างการค้นหา', fnName: 'resetSummarySearch' }) : empty('ยังไม่มีสรุปบทเรียน', 'กดปุ่มด้านบนเพื่อเพิ่มสรุปบทเรียนแรก', { label: '+ เพิ่มสรุปบทเรียน', fnName: 'editSummary' }))}
   `;
   $('#summarySearch').addEventListener('input', e => { state.search = e.target.value; renderSummaries(); });
   $('#addSummaryBtn').addEventListener('click', editSummary);
@@ -771,7 +782,7 @@ function extractSheetId(input) {
 }
 
 async function pullSheet() {
-  if (!settings.sheetId) return toast('ใส่ Google Sheet URL หรือ ID ก่อน', 'error');
+  if (!settings.sheetId) return toast('ใส่ Google Sheet URL หรือ ID ก่อน', 'error', { label: 'ไปที่ Admin', fn: () => navigate('admin') });
   const btn = $('#syncBtn');
   const originalText = btn.textContent;
   btn.disabled = true;
@@ -891,6 +902,9 @@ function editEvent() {
     <div style="height:12px"></div><label class="label">รายละเอียด</label><textarea id="evDesc"></textarea>
   `, `<button class="btn ghost" onclick="closeModal()">ยกเลิก</button><button class="btn primary" onclick="saveEvent()">บันทึก</button>`);
 }
+
+window.pullSheet = pullSheet;
+window.editSummary = editSummary;
 
 window.saveEvent = () => {
   const title = $('#evTitle').value.trim();
@@ -1014,8 +1028,13 @@ function field(label, id, value = '', type = 'text') {
   return `<div><label class="label" for="${id}">${label}</label><input id="${id}" class="field" type="${type}" value="${esc(value)}"></div>`;
 }
 
-function empty(title, body) {
-  return `<div class="empty"><strong>${esc(title)}</strong>${body ? `<span>${esc(body)}</span>` : ''}</div>`;
+function empty(title, body, action = null) {
+  let html = `<div class="empty"><strong>${esc(title)}</strong>${body ? `<span>${esc(body)}</span>` : ''}`;
+  if (action) {
+    html += `<button class="btn ghost" style="margin-top:12px" onclick="${action.fnName}('${esc(action.arg || '')}')">${esc(action.label)}</button>`;
+  }
+  html += `</div>`;
+  return html;
 }
 
 function openSidebar() { $('#sidebar').classList.add('open'); $('#sidebarOverlay').classList.add('open'); }
