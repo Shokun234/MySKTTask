@@ -236,11 +236,11 @@ function renderDashboard() {
     <div class="grid two-col">
       <div class="card">
         <div class="card-head"><div class="card-title">การบ้านที่ต้องส่งเร็ว ๆ นี้</div></div>
-        <div class="card-body"><div class="list">${soon.length ? soon.map(hwCard).join('') : empty('ยังไม่มีการบ้าน', 'เชื่อม Google Sheet หรือให้ Admin เพิ่มรายการ')}</div></div>
+        <div class="card-body"><div class="list">${soon.length ? soon.map(hwCard).join('') : empty('ยังไม่มีการบ้าน', 'เชื่อม Google Sheet หรือให้ Admin เพิ่มรายการ', { label: 'เชื่อมต่อ Google Sheet', fnName: 'navigate', arg: 'admin' })}</div></div>
       </div>
       <div class="card">
         <div class="card-head"><div class="card-title">กิจกรรมเดือนนี้</div></div>
-        <div class="card-body">${monthEvents.length ? monthEvents.map(e => `<div class="hw"><div class="hw-main"><div class="hw-title">${esc(e.title)}</div><div class="meta"><span class="pill">${thaiDate(e.start)}</span><span class="pill">${esc(e.type || 'event')}</span></div></div></div>`).join('') : empty('ไม่มีกิจกรรมเดือนนี้', '')}</div>
+        <div class="card-body">${monthEvents.length ? monthEvents.map(e => `<div class="hw"><div class="hw-main"><div class="hw-title">${esc(e.title)}</div><div class="meta"><span class="pill">${thaiDate(e.start)}</span><span class="pill">${esc(e.type || 'event')}</span></div></div></div>`).join('') : empty('ไม่มีกิจกรรมเดือนนี้', '', { label: 'เชื่อมต่อ Google Sheet', fnName: 'navigate', arg: 'admin' })}</div>
       </div>
     </div>
     <div style="height:18px"></div>
@@ -256,7 +256,7 @@ function stat(label, value, color = '') {
 
 function progressHtml() {
   const subjects = [...new Set(state.homeworks.map(h => h.subject).filter(Boolean))];
-  if (!subjects.length) return empty('ยังไม่มีข้อมูลสำหรับกราฟ', '');
+  if (!subjects.length) return empty('ยังไม่มีข้อมูลสำหรับกราฟ', '', { label: 'เชื่อมต่อ Google Sheet', fnName: 'navigate', arg: 'admin' });
   return subjects.map(subject => {
     const list = state.homeworks.filter(h => h.subject === subject);
     const done = list.filter(h => h.done).length;
@@ -283,7 +283,7 @@ function renderHomework() {
       <button class="btn danger admin-action" id="bulkDelete">ลบที่เลือก</button>
     </div>
     <div class="hint" style="margin-bottom:12px">เลือก checkbox หลายรายการเพื่อทำ bulk actions ได้</div>
-    <div class="list">${list.length ? list.map(hwCard).join('') : empty('ไม่พบการบ้าน', 'ลองเปลี่ยนคำค้นหรือเชื่อมต่อ Google Sheet')}</div>`;
+    <div class="list">${list.length ? list.map(hwCard).join('') : (state.search || state.filter !== 'all' ? empty('ไม่พบการบ้าน', 'ลองเปลี่ยนคำค้นหรือตัวกรอง', { label: 'ล้างตัวกรอง', fnName: 'resetHomeworkFilters' }) : empty('ยังไม่มีการบ้าน', 'เชื่อมต่อ Google Sheet หรือเพิ่มการบ้านใหม่', { label: 'เชื่อมต่อ Google Sheet', fnName: 'navigate', arg: 'admin' }))}</div>`;
   $('#hwSearch').addEventListener('input', e => { state.search = e.target.value; renderHomework(); });
   $('#filterSubject').addEventListener('change', e => { state.filter = e.target.value; renderHomework(); });
   $('#sortHw').addEventListener('change', e => { state.sort = e.target.value; renderHomework(); });
@@ -341,8 +341,8 @@ function hwCard(hw) {
       ${hw.description ? `<div class="hint" style="margin-top:8px">${esc(hw.description).slice(0, 120)}</div>` : ''}
     </div>
     <div class="row-actions admin-action">
-      <button class="btn ghost mini" onclick="editHomework('${esc(hw.id)}')">แก้ไข</button>
-      <button class="btn danger mini" onclick="deleteHomework('${esc(hw.id)}')">ลบ</button>
+      <button class="btn ghost mini" onclick="editHomework('${esc(hw.id)}')" aria-label="แก้ไข ${esc(hw.title)}">แก้ไข</button>
+      <button class="btn danger mini" onclick="deleteHomework('${esc(hw.id)}')" aria-label="ลบ ${esc(hw.title)}">ลบ</button>
     </div>
   </article>`;
 }
@@ -507,7 +507,8 @@ function renderCalendar() {
     const ds = d.toISOString().slice(0, 10);
     const hws = state.homeworks.filter(h => h.dueDate === ds);
     const evs = state.events.filter(e => e.start <= ds && (!e.end || e.end >= ds));
-    html += `<button class="cal-day ${d.getMonth() !== m ? 'muted' : ''} ${ds === todayStr() ? 'today' : ''}" onclick="openDay('${ds}')">
+    const label = `${thaiDate(ds)}, การบ้าน ${hws.length} รายการ, กิจกรรม ${evs.length} รายการ`;
+    html += `<button class="cal-day ${d.getMonth() !== m ? 'muted' : ''} ${ds === todayStr() ? 'today' : ''}" onclick="openDay('${ds}')" aria-label="${label}">
       <b>${d.getDate()}</b><div class="dots">${hws.map(() => '<i class="dot hw"></i>').join('')}${evs.map(() => '<i class="dot"></i>').join('')}</div>
     </button>`;
     d.setDate(d.getDate() + 1);
@@ -521,7 +522,8 @@ function renderCalendar() {
 window.openDay = ds => {
   const hws = state.homeworks.filter(h => h.dueDate === ds);
   const evs = state.events.filter(e => e.start <= ds && (!e.end || e.end >= ds));
-  showModal(thaiDate(ds), `${evs.map(e => `<div class="hw"><div class="hw-main"><div class="hw-title">${esc(e.title)}</div><div class="hint">${esc(e.description || '')}</div></div></div>`).join('')}${hws.map(hwCard).join('') || empty('ไม่มีรายการ', '')}`, '<button class="btn ghost" onclick="closeModal()">ปิด</button>');
+  const emptyAction = isAdmin() ? { label: '+ เพิ่มการบ้าน', fnName: 'editHomework' } : null;
+  showModal(thaiDate(ds), `${evs.map(e => `<div class="hw"><div class="hw-main"><div class="hw-title">${esc(e.title)}</div><div class="hint">${esc(e.description || '')}</div></div></div>`).join('')}${hws.map(hwCard).join('') || empty('ไม่มีรายการ', '', emptyAction)}`, '<button class="btn ghost" onclick="closeModal()">ปิด</button>');
 };
 
 function renderSummaries() {
@@ -532,7 +534,7 @@ function renderSummaries() {
       <input id="summarySearch" class="field search" placeholder="ค้นหาสรุปบทเรียน..." value="${esc(state.search)}">
       <button class="btn primary" id="addSummaryBtn">+ เพิ่มสรุปบทเรียน</button>
     </div>
-    ${list.length ? list.map(summaryCard).join('') : empty('ยังไม่มีสรุปบทเรียน', 'กดเพิ่มสรุปบทเรียนเพื่อโพสต์')}
+    ${list.length ? list.map(summaryCard).join('') : (state.search ? empty('ไม่พบสรุปบทเรียน', 'ลองเปลี่ยนคำค้นหา', { label: 'ล้างการค้นหา', fnName: 'resetSummarySearch' }) : empty('ยังไม่มีสรุปบทเรียน', 'กดเพิ่มสรุปบทเรียนเพื่อโพสต์', { label: '+ เพิ่มสรุปบทเรียน', fnName: 'editSummary' }))}
   `;
   $('#summarySearch').addEventListener('input', e => { state.search = e.target.value; renderSummaries(); });
   $('#addSummaryBtn').addEventListener('click', editSummary);
@@ -771,7 +773,7 @@ function extractSheetId(input) {
 }
 
 async function pullSheet() {
-  if (!settings.sheetId) return toast('ใส่ Google Sheet URL หรือ ID ก่อน', 'error');
+  if (!settings.sheetId) return toast('ใส่ Google Sheet URL หรือ ID ก่อน', 'error', { label: 'ไปที่หน้า Admin', fn: () => navigate('admin') });
   const btn = $('#syncBtn');
   const originalText = btn.textContent;
   btn.disabled = true;
@@ -904,6 +906,11 @@ window.saveEvent = () => {
   toast('เพิ่มกิจกรรมแล้ว', 'success');
 };
 
+window.isAdmin = isAdmin;
+window.editSummary = editSummary;
+window.resetHomeworkFilters = resetHomeworkFilters;
+window.resetSummarySearch = resetSummarySearch;
+
 function generateRecurring() {
   const old = structuredClone(state.homeworks);
   const created = [];
@@ -1014,8 +1021,24 @@ function field(label, id, value = '', type = 'text') {
   return `<div><label class="label" for="${id}">${label}</label><input id="${id}" class="field" type="${type}" value="${esc(value)}"></div>`;
 }
 
-function empty(title, body) {
-  return `<div class="empty"><strong>${esc(title)}</strong>${body ? `<span>${esc(body)}</span>` : ''}</div>`;
+function resetHomeworkFilters() {
+  state.search = '';
+  state.filter = 'all';
+  render();
+}
+
+function resetSummarySearch() {
+  state.search = '';
+  renderSummaries();
+}
+
+function empty(title, body, action) {
+  let html = `<div class="empty"><strong>${esc(title)}</strong>${body ? `<div style="margin-bottom:12px">${esc(body)}</div>` : ''}`;
+  if (action) {
+    html += `<button class="btn ghost" onclick="${action.fnName}(${action.arg ? `'${esc(action.arg)}'` : ''})">${esc(action.label)}</button>`;
+  }
+  html += `</div>`;
+  return html;
 }
 
 function openSidebar() { $('#sidebar').classList.add('open'); $('#sidebarOverlay').classList.add('open'); }
