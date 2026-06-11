@@ -221,11 +221,37 @@ function renderAdminAccess() {
 }
 
 function renderDashboard() {
-  const pending = state.homeworks.filter(h => !h.done && h.dueDate >= todayStr()).length;
-  const overdue = state.homeworks.filter(h => !h.done && h.dueDate < todayStr()).length;
-  const done = state.homeworks.filter(h => h.done).length;
+  // Bolt: Consolidate stats and progress into a single O(N) pass.
+  // Reduces iterations from O(k*N) to O(N), where k is roughly 4 + (2 * number of subjects).
+  const now = todayStr();
+  const nowMonth = now.slice(0, 7);
+  let pending = 0, overdue = 0, done = 0;
+  const subjStats = {};
+
+  state.homeworks.forEach(h => {
+    if (h.done) done++;
+    else if (h.dueDate >= now) pending++;
+    else overdue++;
+
+    if (h.subject) {
+      if (!subjStats[h.subject]) subjStats[h.subject] = { total: 0, done: 0 };
+      subjStats[h.subject].total++;
+      if (h.done) subjStats[h.subject].done++;
+    }
+  });
+
   const soon = getHomeworkList().filter(h => !h.done).slice(0, 5);
-  const monthEvents = state.events.filter(e => e.start?.slice(0, 7) === todayStr().slice(0, 7)).slice(0, 5);
+  const monthEvents = state.events.filter(e => e.start?.slice(0, 7) === nowMonth).slice(0, 5);
+
+  const subjects = Object.keys(subjStats);
+  const progressHtml = subjects.length
+    ? subjects.map(s => {
+        const stats = subjStats[s];
+        const pct = Math.round((stats.done / stats.total) * 100);
+        return `<div class="progress-row"><div>${esc(s)}</div><div class="bar"><i style="width:${pct}%"></i></div><div>${pct}%</div></div>`;
+      }).join('')
+    : empty('ยังไม่มีข้อมูลสำหรับกราฟ', '');
+
   $('#page-dashboard').innerHTML = `
     <div class="grid stats">
       ${stat('งานรอส่ง', pending)}
@@ -246,23 +272,12 @@ function renderDashboard() {
     <div style="height:18px"></div>
     <div class="card">
       <div class="card-head"><div class="card-title">Progress per subject</div></div>
-      <div class="card-body">${progressHtml()}</div>
+      <div class="card-body">${progressHtml}</div>
     </div>`;
 }
 
 function stat(label, value, color = '') {
   return `<div class="stat ${color}"><div class="stat-num">${value}</div><div class="stat-label">${label}</div></div>`;
-}
-
-function progressHtml() {
-  const subjects = [...new Set(state.homeworks.map(h => h.subject).filter(Boolean))];
-  if (!subjects.length) return empty('ยังไม่มีข้อมูลสำหรับกราฟ', '');
-  return subjects.map(subject => {
-    const list = state.homeworks.filter(h => h.subject === subject);
-    const done = list.filter(h => h.done).length;
-    const pct = Math.round((done / list.length) * 100);
-    return `<div class="progress-row"><div>${esc(subject)}</div><div class="bar"><i style="width:${pct}%"></i></div><div>${pct}%</div></div>`;
-  }).join('');
 }
 
 function renderHomework() {
