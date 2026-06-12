@@ -501,16 +501,41 @@ function renderCalendar() {
   const m = state.calDate.getMonth();
   let d = new Date(y, m, 1);
   d.setDate(d.getDate() - d.getDay());
+
+  // Bolt: Optimized calendar rendering by pre-grouping homeworks and events.
+  // Reduces complexity from O(42 * (N + M)) to O(N + 42 * M).
+  const hwCounts = {};
+  const evCounts = {};
+  const today = todayStr();
+  const dates = [];
+  let tempD = new Date(d);
+  for (let i = 0; i < 42; i++) {
+    dates.push(tempD.toISOString().slice(0, 10));
+    tempD.setDate(tempD.getDate() + 1);
+  }
+
+  state.homeworks.forEach(h => {
+    if (h.dueDate) hwCounts[h.dueDate] = (hwCounts[h.dueDate] || 0) + 1;
+  });
+  state.events.forEach(e => {
+    const start = e.start, end = e.end || e.start;
+    dates.forEach(ds => {
+      if (start <= ds && end >= ds) evCounts[ds] = (evCounts[ds] || 0) + 1;
+    });
+  });
+
   let html = `<div class="toolbar"><button class="btn ghost" id="prevMonth" aria-label="เดือนก่อนหน้า">‹</button><b style="min-width:190px;text-align:center">${MONTHS_TH[m]} ${y + 543}</b><button class="btn ghost" id="nextMonth" aria-label="เดือนถัดไป">›</button></div>`;
   html += `<div class="calendar">${DAYS_TH.map(x => `<div class="cal-head">${x}</div>`).join('')}`;
+
+  tempD = new Date(d);
   for (let i = 0; i < 42; i++) {
-    const ds = d.toISOString().slice(0, 10);
-    const hws = state.homeworks.filter(h => h.dueDate === ds);
-    const evs = state.events.filter(e => e.start <= ds && (!e.end || e.end >= ds));
-    html += `<button class="cal-day ${d.getMonth() !== m ? 'muted' : ''} ${ds === todayStr() ? 'today' : ''}" onclick="openDay('${ds}')">
-      <b>${d.getDate()}</b><div class="dots">${hws.map(() => '<i class="dot hw"></i>').join('')}${evs.map(() => '<i class="dot"></i>').join('')}</div>
+    const ds = dates[i];
+    const hwCount = hwCounts[ds] || 0;
+    const evCount = evCounts[ds] || 0;
+    html += `<button class="cal-day ${tempD.getMonth() !== m ? 'muted' : ''} ${ds === today ? 'today' : ''}" onclick="openDay('${ds}')">
+      <b>${tempD.getDate()}</b><div class="dots">${'<i class="dot hw"></i>'.repeat(hwCount)}${'<i class="dot"></i>'.repeat(evCount)}</div>
     </button>`;
-    d.setDate(d.getDate() + 1);
+    tempD.setDate(tempD.getDate() + 1);
   }
   html += '</div>';
   $('#page-calendar').innerHTML = `<div class="card"><div class="card-body">${html}</div></div>`;
