@@ -196,6 +196,19 @@ function navigate(page) {
 }
 window.navigate = navigate;
 
+function resetHomeworkFilters() {
+  state.search = '';
+  state.filter = 'all';
+  renderHomework();
+}
+window.resetHomeworkFilters = resetHomeworkFilters;
+
+function resetSummarySearch() {
+  state.search = '';
+  renderSummaries();
+}
+window.resetSummarySearch = resetSummarySearch;
+
 function render() {
   renderAdminAccess();
   updateBadge();
@@ -283,7 +296,7 @@ function renderHomework() {
       <button class="btn danger admin-action" id="bulkDelete">ลบที่เลือก</button>
     </div>
     <div class="hint" style="margin-bottom:12px">เลือก checkbox หลายรายการเพื่อทำ bulk actions ได้</div>
-    <div class="list">${list.length ? list.map(hwCard).join('') : empty('ไม่พบการบ้าน', 'ลองเปลี่ยนคำค้นหรือเชื่อมต่อ Google Sheet')}</div>`;
+    <div class="list">${list.length ? list.map(hwCard).join('') : empty('ไม่พบการบ้าน', 'ลองเปลี่ยนคำค้นหรือเชื่อมต่อ Google Sheet', (state.search || state.filter !== 'all') ? { label: 'ล้างการค้นหา', fnName: 'resetHomeworkFilters' } : null)}</div>`;
   $('#hwSearch').addEventListener('input', e => { state.search = e.target.value; renderHomework(); });
   $('#filterSubject').addEventListener('change', e => { state.filter = e.target.value; renderHomework(); });
   $('#sortHw').addEventListener('change', e => { state.sort = e.target.value; renderHomework(); });
@@ -341,8 +354,8 @@ function hwCard(hw) {
       ${hw.description ? `<div class="hint" style="margin-top:8px">${esc(hw.description).slice(0, 120)}</div>` : ''}
     </div>
     <div class="row-actions admin-action">
-      <button class="btn ghost mini" onclick="editHomework('${esc(hw.id)}')">แก้ไข</button>
-      <button class="btn danger mini" onclick="deleteHomework('${esc(hw.id)}')">ลบ</button>
+      <button class="btn ghost mini" onclick="editHomework('${esc(hw.id)}')" aria-label="แก้ไข ${esc(hw.title)}">แก้ไข</button>
+      <button class="btn danger mini" onclick="deleteHomework('${esc(hw.id)}')" aria-label="ลบ ${esc(hw.title)}">ลบ</button>
     </div>
   </article>`;
 }
@@ -440,16 +453,16 @@ function undoLast() {
   toast('Undo แล้ว', 'success');
 }
 
-function editHomework(id = null) {
+function editHomework(id = null, defaultDate = '') {
   if (!isAdmin()) return openAdminPin();
   const hw = id ? state.homeworks.find(h => h.id === id) : null;
-  const item = hw || { id: '', title: '', subject: SUBJECTS[0], assignDate: todayStr(), dueDate: '', description: '', attachments: [], grade: '', personalNotes: '', comments: [], recurring: '' };
+  const item = hw || { id: '', title: '', subject: SUBJECTS[0], assignDate: todayStr(), dueDate: defaultDate, description: '', attachments: [], grade: '', personalNotes: '', comments: [], recurring: '' };
   showModal(hw ? 'แก้ไขการบ้าน' : 'เพิ่มการบ้าน', `
     <div class="form-grid">
       ${field('หัวข้อ *','hwTitle', item.title)}
       <div><label class="label">วิชา *</label><select id="hwSubject" class="select">${SUBJECTS.map(s => `<option ${item.subject === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></div>
       ${field('วันที่สั่ง','hwAssign', item.assignDate, 'date')}
-      ${field('วันส่ง *','hwDue', item.dueDate, 'date')}
+      ${field('วันส่ง *','hwDue', item.dueDate || defaultDate, 'date')}
     </div>
     <div style="height:12px"></div>
     <label class="label">รายละเอียด</label><textarea id="hwDesc">${esc(item.description)}</textarea>
@@ -521,7 +534,8 @@ function renderCalendar() {
 window.openDay = ds => {
   const hws = state.homeworks.filter(h => h.dueDate === ds);
   const evs = state.events.filter(e => e.start <= ds && (!e.end || e.end >= ds));
-  showModal(thaiDate(ds), `${evs.map(e => `<div class="hw"><div class="hw-main"><div class="hw-title">${esc(e.title)}</div><div class="hint">${esc(e.description || '')}</div></div></div>`).join('')}${hws.map(hwCard).join('') || empty('ไม่มีรายการ', '')}`, '<button class="btn ghost" onclick="closeModal()">ปิด</button>');
+  const addBtn = isAdmin() ? `<button class="btn primary mini" onclick="editHomework(null, '${esc(ds)}')">+ เพิ่มการบ้าน</button>` : '';
+  showModal(thaiDate(ds), `${evs.map(e => `<div class="hw"><div class="hw-main"><div class="hw-title">${esc(e.title)}</div><div class="hint">${esc(e.description || '')}</div></div></div>`).join('')}${hws.map(hwCard).join('') || empty('ไม่มีรายการ', '', isAdmin() ? { label: 'เพิ่มการบ้าน', fnName: 'editHomework', arg: ds, isSecondArg: true } : null)}`, `<div style="display:flex;gap:8px;align-items:center">${addBtn}<button class="btn ghost" onclick="closeModal()">ปิด</button></div>`);
 };
 
 function renderSummaries() {
@@ -532,7 +546,7 @@ function renderSummaries() {
       <input id="summarySearch" class="field search" placeholder="ค้นหาสรุปบทเรียน..." value="${esc(state.search)}">
       <button class="btn primary" id="addSummaryBtn">+ เพิ่มสรุปบทเรียน</button>
     </div>
-    ${list.length ? list.map(summaryCard).join('') : empty('ยังไม่มีสรุปบทเรียน', 'กดเพิ่มสรุปบทเรียนเพื่อโพสต์')}
+    ${list.length ? list.map(summaryCard).join('') : empty('ยังไม่มีสรุปบทเรียน', state.search ? 'ไม่พบสรุปที่ตรงกับการค้นหา' : 'กดเพิ่มสรุปบทเรียนเพื่อโพสต์', state.search ? { label: 'ล้างการค้นหา', fnName: 'resetSummarySearch' } : null)}
   `;
   $('#summarySearch').addEventListener('input', e => { state.search = e.target.value; renderSummaries(); });
   $('#addSummaryBtn').addEventListener('click', editSummary);
@@ -1014,8 +1028,13 @@ function field(label, id, value = '', type = 'text') {
   return `<div><label class="label" for="${id}">${label}</label><input id="${id}" class="field" type="${type}" value="${esc(value)}"></div>`;
 }
 
-function empty(title, body) {
-  return `<div class="empty"><strong>${esc(title)}</strong>${body ? `<span>${esc(body)}</span>` : ''}</div>`;
+function empty(title, body, action) {
+  let btn = '';
+  if (action) {
+    const argStr = action.isSecondArg ? `null, '${esc(action.arg || '')}'` : `'${esc(action.arg || '')}'`;
+    btn = `<button class="btn primary mini" onclick="window.${action.fnName}(${argStr})">${esc(action.label)}</button>`;
+  }
+  return `<div class="empty"><strong>${esc(title)}</strong>${body ? `<span>${esc(body)}</span>` : ''}${btn}</div>`;
 }
 
 function openSidebar() { $('#sidebar').classList.add('open'); $('#sidebarOverlay').classList.add('open'); }
