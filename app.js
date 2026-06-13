@@ -74,6 +74,7 @@ let settings = {
   sheetId: '',
   scriptUrl: '',
   theme: 'dark',
+  lastSync: null,
 };
 
 let adminMode = false;
@@ -81,6 +82,7 @@ let timer = { seconds: 25 * 60, total: 25 * 60, running: false, handle: null };
 
 const $ = sel => document.querySelector(sel);
 const $$ = sel => Array.from(document.querySelectorAll(sel));
+const getId = el => typeof el === 'string' ? el : el.closest('[data-id]')?.dataset.id;
 const uid = () => `${Date.now()}${Math.random().toString(16).slice(2, 8)}`;
 const todayStr = () => new Date().toISOString().slice(0, 10);
 const isAdmin = () => adminMode;
@@ -226,6 +228,9 @@ function renderDashboard() {
   const done = state.homeworks.filter(h => h.done).length;
   const soon = getHomeworkList().filter(h => !h.done).slice(0, 5);
   const monthEvents = state.events.filter(e => e.start?.slice(0, 7) === todayStr().slice(0, 7)).slice(0, 5);
+
+  const hwEmpty = settings.sheetId ? empty('ยังไม่มีการบ้าน', 'ข้อมูลใน Google Sheet อาจว่างเปล่า') : empty('ยังไม่ได้เชื่อมต่อ Google Sheet', 'เชื่อมต่อเพื่อดูการบ้านของเพื่อนๆ', { label: 'ไปที่หน้า Admin', fnName: 'navigate', arg: 'admin' });
+
   $('#page-dashboard').innerHTML = `
     <div class="grid stats">
       ${stat('งานรอส่ง', pending)}
@@ -236,7 +241,7 @@ function renderDashboard() {
     <div class="grid two-col">
       <div class="card">
         <div class="card-head"><div class="card-title">การบ้านที่ต้องส่งเร็ว ๆ นี้</div></div>
-        <div class="card-body"><div class="list">${soon.length ? soon.map(hwCard).join('') : empty('ยังไม่มีการบ้าน', 'เชื่อม Google Sheet หรือให้ Admin เพิ่มรายการ')}</div></div>
+        <div class="card-body"><div class="list">${soon.length ? soon.map(hwCard).join('') : hwEmpty}</div></div>
       </div>
       <div class="card">
         <div class="card-head"><div class="card-title">กิจกรรมเดือนนี้</div></div>
@@ -265,8 +270,16 @@ function progressHtml() {
   }).join('');
 }
 
+function resetHomeworkFilters() {
+  state.search = '';
+  state.filter = 'all';
+  renderHomework();
+}
+window.resetHomeworkFilters = resetHomeworkFilters;
+
 function renderHomework() {
   const list = getHomeworkList();
+  const isFiltered = state.search || state.filter !== 'all';
   $('#page-homework').innerHTML = `
     <div class="toolbar">
       <input id="hwSearch" class="field search" placeholder="ค้นหาการบ้าน วิชา รายละเอียด หรือโน้ต..." value="${esc(state.search)}">
@@ -283,7 +296,7 @@ function renderHomework() {
       <button class="btn danger admin-action" id="bulkDelete">ลบที่เลือก</button>
     </div>
     <div class="hint" style="margin-bottom:12px">เลือก checkbox หลายรายการเพื่อทำ bulk actions ได้</div>
-    <div class="list">${list.length ? list.map(hwCard).join('') : empty('ไม่พบการบ้าน', 'ลองเปลี่ยนคำค้นหรือเชื่อมต่อ Google Sheet')}</div>`;
+    <div class="list">${list.length ? list.map(hwCard).join('') : (isFiltered ? empty('ไม่พบการบ้านที่ค้นหา', 'ลองใช้คำค้นอื่นหรือล้างฟิลเตอร์', { label: 'ล้างการค้นหา', fnName: 'resetHomeworkFilters' }) : empty('ยังไม่มีการบ้าน', 'เชื่อมต่อ Google Sheet เพื่อดูข้อมูล'))}</div>`;
   $('#hwSearch').addEventListener('input', e => { state.search = e.target.value; renderHomework(); });
   $('#filterSubject').addEventListener('change', e => { state.filter = e.target.value; renderHomework(); });
   $('#sortHw').addEventListener('change', e => { state.sort = e.target.value; renderHomework(); });
@@ -326,11 +339,12 @@ function hwCard(hw) {
   const due = getDueState(hw);
   const attachments = parseJson(hw.attachments);
   const selected = state.selected.has(hw.id);
+  const t = esc(hw.title);
   return `<article class="hw ${due}" data-id="${esc(hw.id)}">
-    <input type="checkbox" ${selected ? 'checked' : ''} onchange="toggleSelect('${esc(hw.id)}', this.checked)" class="admin-action" aria-label="เลือกการบ้าน">
-    <button class="check ${hw.done ? 'checked' : ''}" onclick="toggleDone('${esc(hw.id)}')" aria-label="${hw.done ? 'ทำเครื่องหมายว่ายังไม่เสร็จ' : 'ทำเครื่องหมายว่าเสร็จแล้ว'}">${hw.done ? '✓' : ''}</button>
-    <div class="hw-main" onclick="openHomework('${esc(hw.id)}')" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' ')openHomework('${esc(hw.id)}')" aria-label="ดูรายละเอียดการบ้าน">
-      <div class="hw-title">${esc(hw.title)}</div>
+    <input type="checkbox" ${selected ? 'checked' : ''} onchange="toggleSelect('${esc(hw.id)}', this.checked)" class="admin-action" aria-label="เลือกการบ้าน ${t}">
+    <button class="check ${hw.done ? 'checked' : ''}" onclick="toggleDone(this)" aria-label="${hw.done ? 'ยังไม่เสร็จ' : 'ทำเสร็จแล้ว'}: ${t}">${hw.done ? '✓' : ''}</button>
+    <div class="hw-main" onclick="openHomework(this)" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' ')openHomework(this)" aria-label="ดูรายละเอียด: ${t}">
+      <div class="hw-title">${t}</div>
       <div class="meta">
         ${subjectPill(hw.subject)}
         <span class="pill ${due === 'overdue' ? 'red' : due === 'today' ? 'yellow' : hw.done ? 'green' : ''}">${hw.done ? 'ทำแล้ว' : thaiDate(hw.dueDate)}</span>
@@ -341,8 +355,8 @@ function hwCard(hw) {
       ${hw.description ? `<div class="hint" style="margin-top:8px">${esc(hw.description).slice(0, 120)}</div>` : ''}
     </div>
     <div class="row-actions admin-action">
-      <button class="btn ghost mini" onclick="editHomework('${esc(hw.id)}')">แก้ไข</button>
-      <button class="btn danger mini" onclick="deleteHomework('${esc(hw.id)}')">ลบ</button>
+      <button class="btn ghost mini" onclick="editHomework(this)" aria-label="แก้ไข: ${t}">แก้ไข</button>
+      <button class="btn danger mini" onclick="deleteHomework(this)" aria-label="ลบ: ${t}">ลบ</button>
     </div>
   </article>`;
 }
@@ -351,7 +365,8 @@ window.toggleSelect = (id, checked) => {
   checked ? state.selected.add(id) : state.selected.delete(id);
 };
 
-function toggleDone(id) {
+function toggleDone(el) {
+  const id = getId(el);
   const hw = state.homeworks.find(h => h.id === id);
   if (!hw) return;
   const before = structuredClone(hw);
@@ -365,7 +380,8 @@ function toggleDone(id) {
 }
 
 window.toggleDone = toggleDone;
-window.openHomework = id => {
+window.openHomework = el => {
+  const id = getId(el);
   const hw = state.homeworks.find(h => h.id === id);
   if (!hw) return;
   const attachments = parseJson(hw.attachments);
@@ -388,7 +404,8 @@ window.openHomework = id => {
   renderAdminAccess();
 };
 
-function deleteHomework(id) {
+function deleteHomework(el) {
+  const id = getId(el);
   if (!confirm('ลบการบ้านนี้?')) return;
   const old = [...state.homeworks];
   const item = state.homeworks.find(h => h.id === id);
@@ -440,8 +457,9 @@ function undoLast() {
   toast('Undo แล้ว', 'success');
 }
 
-function editHomework(id = null) {
+function editHomework(el = null) {
   if (!isAdmin()) return openAdminPin();
+  const id = el ? getId(el) : null;
   const hw = id ? state.homeworks.find(h => h.id === id) : null;
   const item = hw || { id: '', title: '', subject: SUBJECTS[0], assignDate: todayStr(), dueDate: '', description: '', attachments: [], grade: '', personalNotes: '', comments: [], recurring: '' };
   showModal(hw ? 'แก้ไขการบ้าน' : 'เพิ่มการบ้าน', `
@@ -524,6 +542,12 @@ window.openDay = ds => {
   showModal(thaiDate(ds), `${evs.map(e => `<div class="hw"><div class="hw-main"><div class="hw-title">${esc(e.title)}</div><div class="hint">${esc(e.description || '')}</div></div></div>`).join('')}${hws.map(hwCard).join('') || empty('ไม่มีรายการ', '')}`, '<button class="btn ghost" onclick="closeModal()">ปิด</button>');
 };
 
+function resetSummarySearch() {
+  state.search = '';
+  renderSummaries();
+}
+window.resetSummarySearch = resetSummarySearch;
+
 function renderSummaries() {
   const q = state.search.trim().toLowerCase();
   const list = q ? state.summaries.filter(s => [s.title, s.body, s.subject, s.author].join(' ').toLowerCase().includes(q)) : state.summaries;
@@ -532,7 +556,7 @@ function renderSummaries() {
       <input id="summarySearch" class="field search" placeholder="ค้นหาสรุปบทเรียน..." value="${esc(state.search)}">
       <button class="btn primary" id="addSummaryBtn">+ เพิ่มสรุปบทเรียน</button>
     </div>
-    ${list.length ? list.map(summaryCard).join('') : empty('ยังไม่มีสรุปบทเรียน', 'กดเพิ่มสรุปบทเรียนเพื่อโพสต์')}
+    ${list.length ? list.map(summaryCard).join('') : (q ? empty('ไม่พบสรุปบทเรียน', 'ลองใช้คำค้นอื่น', { label: 'ล้างการค้นหา', fnName: 'resetSummarySearch' }) : empty('ยังไม่มีสรุปบทเรียน', 'กดเพิ่มสรุปบทเรียนเพื่อโพสต์'))}
   `;
   $('#summarySearch').addEventListener('input', e => { state.search = e.target.value; renderSummaries(); });
   $('#addSummaryBtn').addEventListener('click', editSummary);
@@ -695,6 +719,7 @@ function renderAdmin() {
     $('#pinInput').addEventListener('keydown', e => { if (e.key === 'Enter') checkPin(); });
     return;
   }
+  const lastSyncText = settings.lastSync ? `ซิงค์ล่าสุด: ${new Date(settings.lastSync).toLocaleString()}` : 'ยังไม่เคยซิงค์';
   $('#page-admin').innerHTML = `
     <div class="grid admin-grid">
       <div class="card"><div class="card-head"><div class="card-title">Cloud Database (Supabase)</div></div><div class="card-body">
@@ -708,7 +733,10 @@ function renderAdmin() {
         ${field('Google Sheet URL หรือ ID','sheetId', settings.sheetId)}
         <div style="height:10px"></div>
         ${field('Apps Script Web App URL สำหรับ update','scriptUrl', settings.scriptUrl)}
-        <p class="hint" style="margin-top:8px">ถ้าใส่แค่ Sheet URL ทุกคนจะอ่านข้อมูลได้จาก Sheet. ถ้าใส่ Apps Script URL ด้วย Admin จะกด Push เพื่ออัปเดต Sheet ได้.</p>
+        <div class="hint" style="margin-top:8px; display: flex; justify-content: space-between;">
+          <span>ถ้าใส่แค่ Sheet URL ทุกคนจะอ่านข้อมูลได้จาก Sheet.</span>
+          <b>${lastSyncText}</b>
+        </div>
         <div class="toolbar" style="margin-top:14px"><button class="btn primary" id="saveSheet">บันทึกการเชื่อมต่อ</button><button class="btn ghost" id="pullSheet">อ่านจาก Sheet</button><button class="btn ghost" id="pushSheet">Push ไป Sheet</button></div>
       </div></div>
       <div class="card"><div class="card-head"><div class="card-title">Import / Export / Backup</div></div><div class="card-body">
@@ -758,11 +786,13 @@ function openAdminPin() {
   navigate('admin');
 }
 
-function saveSheetSettings() {
-  settings.sheetId = extractSheetId($('#sheetId').value.trim());
-  settings.scriptUrl = $('#scriptUrl').value.trim();
+function saveSheetSettings(silent = false) {
+  const sheetInput = $('#sheetId');
+  if (!sheetInput) return;
+  settings.sheetId = extractSheetId(sheetInput.value.trim());
+  settings.scriptUrl = $('#scriptUrl')?.value.trim() || settings.scriptUrl;
   saveLocal();
-  toast('บันทึกการเชื่อมต่อแล้ว', 'success');
+  if (!silent) toast('บันทึกการเชื่อมต่อแล้ว', 'success');
 }
 
 function extractSheetId(input) {
@@ -770,14 +800,18 @@ function extractSheetId(input) {
   return m ? m[1] : input;
 }
 
-async function pullSheet() {
-  if (!settings.sheetId) return toast('ใส่ Google Sheet URL หรือ ID ก่อน', 'error');
+async function pullSheet(silent = false) {
+  if (!settings.sheetId) {
+    if (!silent) toast('ใส่ Google Sheet URL หรือ ID ก่อน', 'error');
+    return;
+  }
   const btn = $('#syncBtn');
   const originalText = btn.textContent;
-  btn.disabled = true;
-  btn.textContent = '🔄 กำลังซิงค์...';
-
-  toast('กำลังอ่าน Google Sheet...');
+  if (!silent) {
+    btn.disabled = true;
+    btn.textContent = '🔄 กำลังซิงค์...';
+    toast('กำลังอ่าน Google Sheet...');
+  }
   try {
     const [homeworks, summaries, events] = await Promise.all([
       readSheetTab('Homework'),
@@ -787,16 +821,19 @@ async function pullSheet() {
     state.homeworks = homeworks.map(normalizeHomework);
     state.summaries = summaries.map(normalizeSummary);
     state.events = events.map(normalizeEvent);
+    settings.lastSync = new Date().toISOString();
     logAction('pull', 'sheet', { title: settings.sheetId });
     saveLocal();
     render();
-    toast('อ่านข้อมูลจาก Google Sheet แล้ว', 'success');
+    if (!silent) toast('อ่านข้อมูลจาก Google Sheet แล้ว', 'success');
   } catch (err) {
     console.error(err);
-    toast('อ่าน Sheet ไม่สำเร็จ ตรวจสอบสิทธิ์ Anyone with link can view', 'error');
+    if (!silent) toast('อ่าน Sheet ไม่สำเร็จ ตรวจสอบสิทธิ์ Anyone with link can view', 'error');
   } finally {
-    btn.disabled = false;
-    btn.textContent = originalText;
+    if (!silent) {
+      btn.disabled = false;
+      btn.textContent = originalText;
+    }
   }
 }
 
@@ -1014,8 +1051,14 @@ function field(label, id, value = '', type = 'text') {
   return `<div><label class="label" for="${id}">${label}</label><input id="${id}" class="field" type="${type}" value="${esc(value)}"></div>`;
 }
 
-function empty(title, body) {
-  return `<div class="empty"><strong>${esc(title)}</strong>${body ? `<span>${esc(body)}</span>` : ''}</div>`;
+function empty(title, body, action = null) {
+  let html = `<div class="empty"><strong>${esc(title)}</strong>${body ? `<div class="hint">${esc(body)}</div>` : ''}`;
+  if (action) {
+    const argStr = action.arg ? `'${esc(action.arg)}'` : '';
+    html += `<div style="margin-top:16px"><button class="btn primary" onclick="${action.fnName}(${argStr})">${esc(action.label)}</button></div>`;
+  }
+  html += `</div>`;
+  return html;
 }
 
 function openSidebar() { $('#sidebar').classList.add('open'); $('#sidebarOverlay').classList.add('open'); }
@@ -1035,9 +1078,15 @@ function bindChrome() {
   });
   $('#adminBtn').addEventListener('click', openAdminPin);
   $('#addHwBtn').addEventListener('click', () => editHomework());
-  $('#syncBtn').addEventListener('click', pullSheet);
+  $('#syncBtn').addEventListener('click', () => pullSheet());
   $('#restoreInput').addEventListener('change', e => e.target.files[0] && restoreJson(e.target.files[0]));
   $('#csvImportInput').addEventListener('change', e => e.target.files[0] && importCsv(e.target.files[0]));
+
+  document.addEventListener('input', e => {
+    if (e.target.id === 'sheetId') {
+      saveSheetSettings(true);
+    }
+  });
 }
 
 function requestNotifications() {
@@ -1067,6 +1116,7 @@ document.addEventListener('DOMContentLoaded', () => {
   loadLocal();
   bindChrome();
   render();
+  if (settings.sheetId) pullSheet(true);
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
   setTimeout(requestNotifications, 1200);
 });
