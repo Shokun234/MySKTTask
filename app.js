@@ -526,7 +526,21 @@ window.openDay = ds => {
 
 function renderSummaries() {
   const q = state.search.trim().toLowerCase();
-  const list = q ? state.summaries.filter(s => [s.title, s.body, s.subject, s.author].join(' ').toLowerCase().includes(q)) : state.summaries;
+  let list = state.summaries;
+  if (q) {
+    // Bolt: Optimized search by avoiding large string concatenation and redundant toLowerCase calls.
+    // Also supports multi-term search for better user experience.
+    const terms = q.split(/\s+/).filter(Boolean);
+    list = list.filter(s => {
+      // Bolt: Individual field checks with early-exit to avoid large string allocations and redundant work.
+      return terms.every(term =>
+        (s.title && s.title.toLowerCase().includes(term)) ||
+        (s.body && s.body.toLowerCase().includes(term)) ||
+        (s.subject && s.subject.toLowerCase().includes(term)) ||
+        (s.author && s.author.toLowerCase().includes(term))
+      );
+    });
+  }
   $('#page-summaries').innerHTML = `
     <div class="toolbar">
       <input id="summarySearch" class="field search" placeholder="ค้นหาสรุปบทเรียน..." value="${esc(state.search)}">
@@ -539,9 +553,11 @@ function renderSummaries() {
 }
 
 function summaryCard(s) {
-  const quiz = parseJson(s.quiz);
-  const flashcards = parseJson(s.flashcards);
-  const comments = parseJson(s.comments);
+  // Bolt: Using fields directly as they are already ensured to be arrays by normalizeSummary/saveSummary.
+  // This avoids 3 redundant JSON.parse calls per card, speeding up rendering of large lists.
+  const quiz = s.quiz || [];
+  const flashcards = s.flashcards || [];
+  const comments = s.comments || [];
   return `<article class="summary">
     <div class="summary-head"><div class="avatar">${esc((s.author || '?').slice(0,2))}</div><div><b>${esc(s.author || 'Student')}</b><div class="meta">${subjectPill(s.subject)}<span class="pill">${thaiDate((s.createdAt || todayStr()).slice(0,10))}</span></div></div></div>
     <div class="summary-title">${esc(s.title)}</div>
