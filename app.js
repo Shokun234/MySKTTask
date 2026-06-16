@@ -526,7 +526,20 @@ window.openDay = ds => {
 
 function renderSummaries() {
   const q = state.search.trim().toLowerCase();
-  const list = q ? state.summaries.filter(s => [s.title, s.body, s.subject, s.author].join(' ').toLowerCase().includes(q)) : state.summaries;
+  let list = state.summaries;
+
+  if (q) {
+    // Bolt: Optimized multi-term search avoiding string allocation and redundant lowercasing
+    const terms = q.split(/\s+/).filter(Boolean);
+    list = list.filter(s => {
+      const t = String(s.title || '').toLowerCase();
+      const b = String(s.body || '').toLowerCase();
+      const su = String(s.subject || '').toLowerCase();
+      const au = String(s.author || '').toLowerCase();
+      return terms.every(term => t.includes(term) || b.includes(term) || su.includes(term) || au.includes(term));
+    });
+  }
+
   $('#page-summaries').innerHTML = `
     <div class="toolbar">
       <input id="summarySearch" class="field search" placeholder="ค้นหาสรุปบทเรียน..." value="${esc(state.search)}">
