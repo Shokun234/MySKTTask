@@ -13,3 +13,7 @@ Encapsulated app logic in an IIFE to prevent console-based state manipulation. T
 ## 2025-05-14 - Visual Noise Reduction via Conditional Badges
 **Learning:** Constant "0" badges in navigation items create visual clutter and can be perceived as an "error" or a "missing piece" by users. Hiding the badge entirely when there are no items (count is 0) improves focus and makes the interface feel cleaner.
 **Action:** When implementing badges for task lists or notifications, ensure they are conditionally rendered or hidden when the count is zero.
+
+## 2025-05-16 - Actionable Empty States and Contextual Accessibility
+**Learning:** Static empty states (e.g., "No results found") often leave users at a dead end. Providing a clear Call-To-Action (CTA) within the empty state (like "Clear Search" or "Add Item") significantly improves task completion speed and reduces frustration. Additionally, ARIA labels for repetitive actions (Edit, Delete) must include the item's title to provide sufficient context for screen reader users.
+**Action:** Always implement the `empty(title, body, action)` helper for lists and ensure action buttons in loops have unique, title-enriched `aria-label` attributes.
