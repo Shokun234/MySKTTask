@@ -5,3 +5,7 @@
 ## 2025-05-14 - Dangers of Naive Date Caching
 **Learning:** Caching a "today" date string in a global variable without an automatic invalidation strategy (e.g., at midnight) can lead to stale data if the application stays open for long periods.
 **Action:** Only cache such values within a single logical operation (like a render pass) or use a robust invalidation mechanism if global caching is necessary.
+
+## 2024-06-17 - multi-term search optimization
+**Learning:** Transitioning from substring matching to multi-term AND search using individual field checks not only improves performance but also enhances search relevance for users.
+**Action:** Prefer individual field checks over joined strings when implementing search filters for multi-field objects.

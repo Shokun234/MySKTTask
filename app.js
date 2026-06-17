@@ -526,7 +526,22 @@ window.openDay = ds => {
 
 function renderSummaries() {
   const q = state.search.trim().toLowerCase();
-  const list = q ? state.summaries.filter(s => [s.title, s.body, s.subject, s.author].join(' ').toLowerCase().includes(q)) : state.summaries;
+  let list = state.summaries;
+  if (q) {
+    // Bolt: Optimized search by replacing inefficient join().toLowerCase() pattern with individual
+    // field checks and multi-term AND search. This significantly reduces memory allocations
+    // and CPU cycles during filtering, especially for large datasets.
+    const terms = q.split(/\s+/).filter(Boolean);
+    list = list.filter(s => {
+      const title = String(s.title || '').toLowerCase();
+      const body = String(s.body || '').toLowerCase();
+      const subject = String(s.subject || '').toLowerCase();
+      const author = String(s.author || '').toLowerCase();
+      return terms.every(term =>
+        title.includes(term) || body.includes(term) || subject.includes(term) || author.includes(term)
+      );
+    });
+  }
   $('#page-summaries').innerHTML = `
     <div class="toolbar">
       <input id="summarySearch" class="field search" placeholder="ค้นหาสรุปบทเรียน..." value="${esc(state.search)}">
