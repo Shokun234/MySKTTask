@@ -195,6 +195,8 @@ function navigate(page) {
   render();
 }
 window.navigate = navigate;
+window.pullSheet = pullSheet;
+window.editSummary = editSummary;
 
 function render() {
   renderAdminAccess();
@@ -236,11 +238,11 @@ function renderDashboard() {
     <div class="grid two-col">
       <div class="card">
         <div class="card-head"><div class="card-title">การบ้านที่ต้องส่งเร็ว ๆ นี้</div></div>
-        <div class="card-body"><div class="list">${soon.length ? soon.map(hwCard).join('') : empty('ยังไม่มีการบ้าน', 'เชื่อม Google Sheet หรือให้ Admin เพิ่มรายการ')}</div></div>
+        <div class="card-body"><div class="list">${soon.length ? soon.map(hwCard).join('') : empty('ยังไม่มีการบ้าน', 'เชื่อม Google Sheet หรือเพิ่มรายการใหม่', isAdmin() ? { label: '+ เพิ่มการบ้าน', fn: 'editHomework()' } : { label: '🔄 ซิงค์ข้อมูล', fn: 'pullSheet()' })}</div></div>
       </div>
       <div class="card">
         <div class="card-head"><div class="card-title">กิจกรรมเดือนนี้</div></div>
-        <div class="card-body">${monthEvents.length ? monthEvents.map(e => `<div class="hw"><div class="hw-main"><div class="hw-title">${esc(e.title)}</div><div class="meta"><span class="pill">${thaiDate(e.start)}</span><span class="pill">${esc(e.type || 'event')}</span></div></div></div>`).join('') : empty('ไม่มีกิจกรรมเดือนนี้', '')}</div>
+        <div class="card-body">${monthEvents.length ? monthEvents.map(e => `<div class="hw"><div class="hw-main"><div class="hw-title">${esc(e.title)}</div><div class="meta"><span class="pill">${thaiDate(e.start)}</span><span class="pill">${esc(e.type || 'event')}</span></div></div></div>`).join('') : empty('ไม่มีกิจกรรมเดือนนี้', 'ไม่มีกิจกรรมที่กำหนดไว้ในเดือนนี้')}</div>
       </div>
     </div>
     <div style="height:18px"></div>
@@ -283,7 +285,7 @@ function renderHomework() {
       <button class="btn danger admin-action" id="bulkDelete">ลบที่เลือก</button>
     </div>
     <div class="hint" style="margin-bottom:12px">เลือก checkbox หลายรายการเพื่อทำ bulk actions ได้</div>
-    <div class="list">${list.length ? list.map(hwCard).join('') : empty('ไม่พบการบ้าน', 'ลองเปลี่ยนคำค้นหรือเชื่อมต่อ Google Sheet')}</div>`;
+    <div class="list">${list.length ? list.map(hwCard).join('') : empty('ไม่พบการบ้าน', 'ลองเปลี่ยนคำค้นหรือซิงค์ข้อมูลจาก Google Sheet', { label: '🔄 ซิงค์ข้อมูล', fn: 'pullSheet()' })}</div>`;
   $('#hwSearch').addEventListener('input', e => { state.search = e.target.value; renderHomework(); });
   $('#filterSubject').addEventListener('change', e => { state.filter = e.target.value; renderHomework(); });
   $('#sortHw').addEventListener('change', e => { state.sort = e.target.value; renderHomework(); });
@@ -521,7 +523,8 @@ function renderCalendar() {
 window.openDay = ds => {
   const hws = state.homeworks.filter(h => h.dueDate === ds);
   const evs = state.events.filter(e => e.start <= ds && (!e.end || e.end >= ds));
-  showModal(thaiDate(ds), `${evs.map(e => `<div class="hw"><div class="hw-main"><div class="hw-title">${esc(e.title)}</div><div class="hint">${esc(e.description || '')}</div></div></div>`).join('')}${hws.map(hwCard).join('') || empty('ไม่มีรายการ', '')}`, '<button class="btn ghost" onclick="closeModal()">ปิด</button>');
+  const body = `${evs.map(e => `<div class="hw"><div class="hw-main"><div class="hw-title">${esc(e.title)}</div><div class="hint">${esc(e.description || '')}</div></div></div>`).join('')}${hws.map(hwCard).join('')}`;
+  showModal(thaiDate(ds), body || empty('ไม่มีรายการ', 'ไม่มีการบ้านหรือกิจกรรมในวันนี้', isAdmin() ? { label: '+ เพิ่มการบ้าน', fn: `editHomework()` } : null), '<button class="btn ghost" onclick="closeModal()">ปิด</button>');
 };
 
 function renderSummaries() {
@@ -532,7 +535,7 @@ function renderSummaries() {
       <input id="summarySearch" class="field search" placeholder="ค้นหาสรุปบทเรียน..." value="${esc(state.search)}">
       <button class="btn primary" id="addSummaryBtn">+ เพิ่มสรุปบทเรียน</button>
     </div>
-    ${list.length ? list.map(summaryCard).join('') : empty('ยังไม่มีสรุปบทเรียน', 'กดเพิ่มสรุปบทเรียนเพื่อโพสต์')}
+    ${list.length ? list.map(summaryCard).join('') : empty('ยังไม่มีสรุปบทเรียน', 'ร่วมกันแบ่งปันสรุปบทเรียนของคุณให้กับเพื่อนๆ', { label: '+ เพิ่มสรุปบทเรียน', fn: 'editSummary()' })}
   `;
   $('#summarySearch').addEventListener('input', e => { state.search = e.target.value; renderSummaries(); });
   $('#addSummaryBtn').addEventListener('click', editSummary);
@@ -741,6 +744,14 @@ function renderAdmin() {
   $('#addHwAdmin').addEventListener('click', () => editHomework());
   $('#addEventAdmin').addEventListener('click', editEvent);
   $('#makeRecurring').addEventListener('click', generateRecurring);
+  $('#sheetId')?.addEventListener('input', e => {
+    const id = extractSheetId(e.target.value.trim());
+    if (id !== settings.sheetId) {
+      settings.sheetId = id;
+      saveLocal();
+      toast('อัปเดต Sheet ID แล้ว', 'success');
+    }
+  });
 }
 
 async function checkPin() {
@@ -771,7 +782,7 @@ function extractSheetId(input) {
 }
 
 async function pullSheet() {
-  if (!settings.sheetId) return toast('ใส่ Google Sheet URL หรือ ID ก่อน', 'error');
+  if (!settings.sheetId) return toast('ใส่ Google Sheet URL หรือ ID ก่อน', 'error', { label: 'ไปที่หน้า Admin', fn: () => navigate('admin') });
   const btn = $('#syncBtn');
   const originalText = btn.textContent;
   btn.disabled = true;
@@ -1014,8 +1025,12 @@ function field(label, id, value = '', type = 'text') {
   return `<div><label class="label" for="${id}">${label}</label><input id="${id}" class="field" type="${type}" value="${esc(value)}"></div>`;
 }
 
-function empty(title, body) {
-  return `<div class="empty"><strong>${esc(title)}</strong>${body ? `<span>${esc(body)}</span>` : ''}</div>`;
+function empty(title, body, action = null) {
+  return `<div class="empty">
+    <strong>${esc(title)}</strong>
+    ${body ? `<div class="hint">${esc(body)}</div>` : ''}
+    ${action ? `<div class="empty-action"><button class="btn primary" onclick="${action.fn}">${esc(action.label)}</button></div>` : ''}
+  </div>`;
 }
 
 function openSidebar() { $('#sidebar').classList.add('open'); $('#sidebarOverlay').classList.add('open'); }
