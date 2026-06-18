@@ -68,6 +68,7 @@ let state = {
   selected: new Set(),
   undo: null,
   calDate: new Date(),
+  lastFocus: null,
 };
 
 let settings = {
@@ -1005,10 +1006,17 @@ function parseCsv(text) {
 }
 
 function showModal(title, body, foot = '<button class="btn ghost" onclick="closeModal()">ปิด</button>') {
-  $('#modalRoot').innerHTML = `<div class="modal-backdrop"><div class="modal"><div class="modal-head"><strong>${esc(title)}</strong><button class="btn ghost mini" onclick="closeModal()">ปิด</button></div><div class="modal-body">${body}</div><div class="modal-foot">${foot}</div></div></div>`;
+  state.lastFocus = document.activeElement;
+  $('#modalRoot').innerHTML = `<div class="modal-backdrop" onclick="if(event.target===this)closeModal()"><div class="modal"><div class="modal-head"><strong>${esc(title)}</strong><button class="btn ghost mini" onclick="closeModal()">ปิด</button></div><div class="modal-body">${body}</div><div class="modal-foot">${foot}</div></div></div>`;
 }
 
-window.closeModal = () => { $('#modalRoot').innerHTML = ''; };
+window.closeModal = () => {
+  $('#modalRoot').innerHTML = '';
+  if (state.lastFocus) {
+    state.lastFocus.focus();
+    state.lastFocus = null;
+  }
+};
 
 function field(label, id, value = '', type = 'text') {
   return `<div><label class="label" for="${id}">${label}</label><input id="${id}" class="field" type="${type}" value="${esc(value)}"></div>`;
@@ -1038,6 +1046,13 @@ function bindChrome() {
   $('#syncBtn').addEventListener('click', pullSheet);
   $('#restoreInput').addEventListener('change', e => e.target.files[0] && restoreJson(e.target.files[0]));
   $('#csvImportInput').addEventListener('change', e => e.target.files[0] && importCsv(e.target.files[0]));
+
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+      if ($('#modalRoot').innerHTML) closeModal();
+      else closeSidebar();
+    }
+  });
 }
 
 function requestNotifications() {
