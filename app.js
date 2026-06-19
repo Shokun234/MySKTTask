@@ -74,16 +74,17 @@ let settings = {
   sheetId: '',
   scriptUrl: '',
   theme: 'dark',
+  lastSync: null,
 };
 
-let adminMode = false;
+window._adminMode = false;
 let timer = { seconds: 25 * 60, total: 25 * 60, running: false, handle: null };
 
 const $ = sel => document.querySelector(sel);
 const $$ = sel => Array.from(document.querySelectorAll(sel));
 const uid = () => `${Date.now()}${Math.random().toString(16).slice(2, 8)}`;
 const todayStr = () => new Date().toISOString().slice(0, 10);
-const isAdmin = () => adminMode;
+const isAdmin = () => window._adminMode;
 const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 async function sha256(message) {
   const msgUint8 = new TextEncoder().encode(message);
@@ -521,7 +522,20 @@ function renderCalendar() {
 window.openDay = ds => {
   const hws = state.homeworks.filter(h => h.dueDate === ds);
   const evs = state.events.filter(e => e.start <= ds && (!e.end || e.end >= ds));
-  showModal(thaiDate(ds), `${evs.map(e => `<div class="hw"><div class="hw-main"><div class="hw-title">${esc(e.title)}</div><div class="hint">${esc(e.description || '')}</div></div></div>`).join('')}${hws.map(hwCard).join('') || empty('ไม่มีรายการ', '')}`, '<button class="btn ghost" onclick="closeModal()">ปิด</button>');
+  let body = evs.map(e => `<div class="hw"><div class="hw-main"><div class="hw-title">${esc(e.title)}</div><div class="hint">${esc(e.description || '')}</div></div></div>`).join('') + hws.map(hwCard).join('');
+  if (!body) {
+    const cta = isAdmin() ? { label: 'เพิ่มการบ้าน', fn: `editHomeworkWithDate('${ds}')` } : null;
+    body = empty('ไม่มีรายการ', 'วันนี้น่าจะว่างนะ หรือยังไม่ได้ลงข้อมูล', cta);
+  }
+  showModal(thaiDate(ds), body, '<button class="btn ghost" onclick="closeModal()">ปิด</button>');
+  renderAdminAccess();
+};
+
+window.editHomeworkWithDate = ds => {
+  closeModal();
+  editHomework();
+  const dueInput = $('#hwDue');
+  if (dueInput) dueInput.value = ds;
 };
 
 function renderSummaries() {
@@ -695,6 +709,7 @@ function renderAdmin() {
     $('#pinInput').addEventListener('keydown', e => { if (e.key === 'Enter') checkPin(); });
     return;
   }
+  const syncTime = settings.lastSync ? new Date(settings.lastSync).toLocaleString('th-TH') : 'ยังไม่ได้ซิงค์';
   $('#page-admin').innerHTML = `
     <div class="grid admin-grid">
       <div class="card"><div class="card-head"><div class="card-title">Cloud Database (Supabase)</div></div><div class="card-body">
@@ -708,7 +723,8 @@ function renderAdmin() {
         ${field('Google Sheet URL หรือ ID','sheetId', settings.sheetId)}
         <div style="height:10px"></div>
         ${field('Apps Script Web App URL สำหรับ update','scriptUrl', settings.scriptUrl)}
-        <p class="hint" style="margin-top:8px">ถ้าใส่แค่ Sheet URL ทุกคนจะอ่านข้อมูลได้จาก Sheet. ถ้าใส่ Apps Script URL ด้วย Admin จะกด Push เพื่ออัปเดต Sheet ได้.</p>
+        <p class="hint" style="margin-top:8px">ซิงค์ล่าสุด: ${syncTime}</p>
+        <p class="hint" style="margin-top:4px">ถ้าใส่แค่ Sheet URL ทุกคนจะอ่านข้อมูลได้จาก Sheet. ถ้าใส่ Apps Script URL ด้วย Admin จะกด Push เพื่ออัปเดต Sheet ได้.</p>
         <div class="toolbar" style="margin-top:14px"><button class="btn primary" id="saveSheet">บันทึกการเชื่อมต่อ</button><button class="btn ghost" id="pullSheet">อ่านจาก Sheet</button><button class="btn ghost" id="pushSheet">Push ไป Sheet</button></div>
       </div></div>
       <div class="card"><div class="card-head"><div class="card-title">Import / Export / Backup</div></div><div class="card-body">
@@ -720,6 +736,21 @@ function renderAdmin() {
       </div></div>
       <div class="card"><div class="card-head"><div class="card-title">Activity Logs</div></div><div class="card-body">${state.activity.slice(0, 8).map(a => `<div class="hint">${new Date(a.at).toLocaleString()} - ${esc(a.action)} ${esc(a.type)} ${esc(a.title)}</div>`).join('') || '<div class="hint">ยังไม่มี log</div>'}</div></div>
     </div>`;
+
+  const sheetInput = $('#sheetId');
+  sheetInput.addEventListener('change', () => {
+    const val = sheetInput.value.trim();
+    if (val.includes('/spreadsheets/d/')) {
+      const extracted = extractSheetId(val);
+      if (extracted !== val) {
+        settings.sheetId = extracted;
+        sheetInput.value = settings.sheetId;
+        saveLocal();
+        toast('ดึง ID จาก URL และบันทึกแล้ว', 'success');
+      }
+    }
+  });
+
   $('#testSupabaseFetch').addEventListener('click', async () => {
     const tasks = await fetchSupabaseTasks();
     toast(`ดึงข้อมูลสำเร็จ: ${tasks.length} รายการ`, 'success');
@@ -746,7 +777,7 @@ function renderAdmin() {
 async function checkPin() {
   const hash = await sha256($('#pinInput').value);
   if (hash === ADMIN_PIN_HASH) {
-    adminMode = true;
+    window._adminMode = true;
     render();
     toast('Admin mode เปิดแล้ว', 'success');
   } else {
@@ -766,18 +797,24 @@ function saveSheetSettings() {
 }
 
 function extractSheetId(input) {
-  const m = input.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
+  const m = input.match(/\/spreadsheets\/d\/([a-zA-Z0-9\-_]+)/);
   return m ? m[1] : input;
 }
 
-async function pullSheet() {
-  if (!settings.sheetId) return toast('ใส่ Google Sheet URL หรือ ID ก่อน', 'error');
+async function pullSheet(silent = false) {
+  if (silent instanceof Event) silent = false;
+  if (!settings.sheetId) {
+    if (!silent) toast('ใส่ Google Sheet URL หรือ ID ก่อน', 'error', { label: 'ไปที่หน้า Admin', fn: () => navigate('admin') });
+    return;
+  }
   const btn = $('#syncBtn');
-  const originalText = btn.textContent;
-  btn.disabled = true;
-  btn.textContent = '🔄 กำลังซิงค์...';
+  const originalText = btn?.textContent;
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = '🔄 กำลังซิงค์...';
+  }
 
-  toast('กำลังอ่าน Google Sheet...');
+  if (!silent) toast('กำลังอ่าน Google Sheet...');
   try {
     const [homeworks, summaries, events] = await Promise.all([
       readSheetTab('Homework'),
@@ -787,16 +824,19 @@ async function pullSheet() {
     state.homeworks = homeworks.map(normalizeHomework);
     state.summaries = summaries.map(normalizeSummary);
     state.events = events.map(normalizeEvent);
+    settings.lastSync = new Date().toISOString();
     logAction('pull', 'sheet', { title: settings.sheetId });
     saveLocal();
     render();
-    toast('อ่านข้อมูลจาก Google Sheet แล้ว', 'success');
+    if (!silent) toast('อ่านข้อมูลจาก Google Sheet แล้ว', 'success');
   } catch (err) {
     console.error(err);
-    toast('อ่าน Sheet ไม่สำเร็จ ตรวจสอบสิทธิ์ Anyone with link can view', 'error');
+    if (!silent) toast('อ่าน Sheet ไม่สำเร็จ ตรวจสอบสิทธิ์ Anyone with link can view', 'error');
   } finally {
-    btn.disabled = false;
-    btn.textContent = originalText;
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = originalText;
+    }
   }
 }
 
@@ -1014,8 +1054,13 @@ function field(label, id, value = '', type = 'text') {
   return `<div><label class="label" for="${id}">${label}</label><input id="${id}" class="field" type="${type}" value="${esc(value)}"></div>`;
 }
 
-function empty(title, body) {
-  return `<div class="empty"><strong>${esc(title)}</strong>${body ? `<span>${esc(body)}</span>` : ''}</div>`;
+function empty(title, body, action = null) {
+  let html = `<div class="empty"><strong>${esc(title)}</strong>${body ? `<span>${esc(body)}</span>` : ''}`;
+  if (action) {
+    html += `<div class="empty-action"><button class="btn primary" onclick="${action.fn}">${esc(action.label)}</button></div>`;
+  }
+  html += `</div>`;
+  return html;
 }
 
 function openSidebar() { $('#sidebar').classList.add('open'); $('#sidebarOverlay').classList.add('open'); }
@@ -1067,6 +1112,7 @@ document.addEventListener('DOMContentLoaded', () => {
   loadLocal();
   bindChrome();
   render();
+  if (settings.sheetId) pullSheet(true);
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
   setTimeout(requestNotifications, 1200);
 });
