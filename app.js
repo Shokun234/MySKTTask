@@ -197,7 +197,6 @@ function navigate(page) {
 window.navigate = navigate;
 
 function render() {
-  renderAdminAccess();
   updateBadge();
   if (state.page === 'dashboard') renderDashboard();
   if (state.page === 'homework') renderHomework();
@@ -205,6 +204,7 @@ function render() {
   if (state.page === 'summaries') renderSummaries();
   if (state.page === 'tools') renderTools();
   if (state.page === 'admin') renderAdmin();
+  renderAdminAccess();
 }
 
 function updateBadge() {
@@ -236,7 +236,7 @@ function renderDashboard() {
     <div class="grid two-col">
       <div class="card">
         <div class="card-head"><div class="card-title">การบ้านที่ต้องส่งเร็ว ๆ นี้</div></div>
-        <div class="card-body"><div class="list">${soon.length ? soon.map(hwCard).join('') : empty('ยังไม่มีการบ้าน', 'เชื่อม Google Sheet หรือให้ Admin เพิ่มรายการ')}</div></div>
+        <div class="card-body"><div class="list">${soon.length ? soon.map(hwCard).join('') : empty('ยังไม่มีการบ้าน', 'เชื่อม Google Sheet หรือให้ Admin เพิ่มรายการ', { label: 'ซิงค์จาก Sheet', fn: 'pullSheet()' })}</div></div>
       </div>
       <div class="card">
         <div class="card-head"><div class="card-title">กิจกรรมเดือนนี้</div></div>
@@ -341,8 +341,8 @@ function hwCard(hw) {
       ${hw.description ? `<div class="hint" style="margin-top:8px">${esc(hw.description).slice(0, 120)}</div>` : ''}
     </div>
     <div class="row-actions admin-action">
-      <button class="btn ghost mini" onclick="editHomework('${esc(hw.id)}')">แก้ไข</button>
-      <button class="btn danger mini" onclick="deleteHomework('${esc(hw.id)}')">ลบ</button>
+      <button class="btn ghost mini" onclick="editHomework('${esc(hw.id)}')" aria-label="แก้ไข ${esc(hw.title)}">แก้ไข</button>
+      <button class="btn danger mini" onclick="deleteHomework('${esc(hw.id)}')" aria-label="ลบ ${esc(hw.title)}">ลบ</button>
     </div>
   </article>`;
 }
@@ -521,7 +521,8 @@ function renderCalendar() {
 window.openDay = ds => {
   const hws = state.homeworks.filter(h => h.dueDate === ds);
   const evs = state.events.filter(e => e.start <= ds && (!e.end || e.end >= ds));
-  showModal(thaiDate(ds), `${evs.map(e => `<div class="hw"><div class="hw-main"><div class="hw-title">${esc(e.title)}</div><div class="hint">${esc(e.description || '')}</div></div></div>`).join('')}${hws.map(hwCard).join('') || empty('ไม่มีรายการ', '')}`, '<button class="btn ghost" onclick="closeModal()">ปิด</button>');
+  const emptyAction = isAdmin() ? { label: 'เพิ่มการบ้าน', fn: `editHomework()` } : null;
+  showModal(thaiDate(ds), `${evs.map(e => `<div class="hw"><div class="hw-main"><div class="hw-title">${esc(e.title)}</div><div class="hint">${esc(e.description || '')}</div></div></div>`).join('')}${hws.map(hwCard).join('') || empty('ไม่มีรายการ', '', emptyAction)}`, '<button class="btn ghost" onclick="closeModal()">ปิด</button>');
 };
 
 function renderSummaries() {
@@ -532,11 +533,12 @@ function renderSummaries() {
       <input id="summarySearch" class="field search" placeholder="ค้นหาสรุปบทเรียน..." value="${esc(state.search)}">
       <button class="btn primary" id="addSummaryBtn">+ เพิ่มสรุปบทเรียน</button>
     </div>
-    ${list.length ? list.map(summaryCard).join('') : empty('ยังไม่มีสรุปบทเรียน', 'กดเพิ่มสรุปบทเรียนเพื่อโพสต์')}
+    ${list.length ? list.map(summaryCard).join('') : empty('ยังไม่มีสรุปบทเรียน', 'กดเพิ่มสรุปบทเรียนเพื่อโพสต์', { label: 'เพิ่มสรุปบทเรียน', fn: 'editSummary()', primary: true })}
   `;
   $('#summarySearch').addEventListener('input', e => { state.search = e.target.value; renderSummaries(); });
   $('#addSummaryBtn').addEventListener('click', editSummary);
 }
+window.editSummary = editSummary;
 
 function summaryCard(s) {
   const quiz = parseJson(s.quiz);
@@ -730,8 +732,16 @@ function renderAdmin() {
     const result = await insertSupabaseTask(task);
     if (result) toast('เพิ่มข้อมูลตัวอย่างสำเร็จ', 'success');
   });
+  $('#sheetId').addEventListener('input', () => {
+    const extracted = extractSheetId($('#sheetId').value.trim());
+    if (extracted && extracted !== settings.sheetId && extracted.length > 10) {
+      settings.sheetId = extracted;
+      saveLocal();
+    }
+  });
   $('#saveSheet').addEventListener('click', saveSheetSettings);
   $('#pullSheet').addEventListener('click', pullSheet);
+  window.pullSheet = pullSheet;
   $('#pushSheet').addEventListener('click', pushSheet);
   $('#exportJson').addEventListener('click', exportJson);
   $('#exportCsv').addEventListener('click', exportCsv);
@@ -771,7 +781,7 @@ function extractSheetId(input) {
 }
 
 async function pullSheet() {
-  if (!settings.sheetId) return toast('ใส่ Google Sheet URL หรือ ID ก่อน', 'error');
+  if (!settings.sheetId) return toast('ใส่ Google Sheet URL หรือ ID ก่อน', 'error', { label: 'ไปที่หน้า Admin', fn: () => navigate('admin') });
   const btn = $('#syncBtn');
   const originalText = btn.textContent;
   btn.disabled = true;
@@ -868,7 +878,8 @@ function dateish(v) {
 }
 
 async function pushSheet() {
-  if (!settings.scriptUrl) return toast('ใส่ Apps Script Web App URL ก่อน', 'error');
+  if (!isAdmin()) return toast('ต้องเป็น Admin เพื่อใช้ฟังก์ชันนี้', 'error');
+  if (!settings.scriptUrl) return toast('ใส่ Apps Script Web App URL ก่อน', 'error', { label: 'ไปที่หน้า Admin', fn: () => navigate('admin') });
   try {
     await fetch(settings.scriptUrl, {
       method: 'POST',
@@ -1014,8 +1025,12 @@ function field(label, id, value = '', type = 'text') {
   return `<div><label class="label" for="${id}">${label}</label><input id="${id}" class="field" type="${type}" value="${esc(value)}"></div>`;
 }
 
-function empty(title, body) {
-  return `<div class="empty"><strong>${esc(title)}</strong>${body ? `<span>${esc(body)}</span>` : ''}</div>`;
+function empty(title, body, action) {
+  let html = `<div class="empty"><strong>${esc(title)}</strong>${body ? `<div class="hint">${esc(body)}</div>` : ''}`;
+  if (action) {
+    html += `<div class="empty-action"><button class="btn ${action.primary ? 'primary' : 'ghost'}" onclick="${action.fn}">${esc(action.label)}</button></div>`;
+  }
+  return html + '</div>';
 }
 
 function openSidebar() { $('#sidebar').classList.add('open'); $('#sidebarOverlay').classList.add('open'); }
@@ -1038,6 +1053,13 @@ function bindChrome() {
   $('#syncBtn').addEventListener('click', pullSheet);
   $('#restoreInput').addEventListener('change', e => e.target.files[0] && restoreJson(e.target.files[0]));
   $('#csvImportInput').addEventListener('change', e => e.target.files[0] && importCsv(e.target.files[0]));
+  window._adminMode = (val) => {
+    if (val !== undefined) {
+      adminMode = val;
+      render();
+    }
+    return adminMode;
+  };
 }
 
 function requestNotifications() {
