@@ -499,16 +499,66 @@ window.saveHomework = id => {
 function renderCalendar() {
   const y = state.calDate.getFullYear();
   const m = state.calDate.getMonth();
+  const today = todayStr();
+
   let d = new Date(y, m, 1);
   d.setDate(d.getDate() - d.getDay());
+  const startD = new Date(d);
+
+  // Bolt: Pre-aggregate homeworks and events into date-indexed maps.
+  // This reduces complexity from O(42 * N) to O(N + 42), significantly speeding up calendar rendering.
+  const gridDates = [];
+  const tempD = new Date(startD);
+  for (let i = 0; i < 42; i++) {
+    gridDates.push(tempD.toISOString().slice(0, 10));
+    tempD.setDate(tempD.getDate() + 1);
+  }
+  const startDate = gridDates[0];
+  const endDate = gridDates[41];
+
+  const hwMap = {};
+  state.homeworks.forEach(h => {
+    if (h.dueDate >= startDate && h.dueDate <= endDate) {
+      hwMap[h.dueDate] = (hwMap[h.dueDate] || 0) + 1;
+    }
+  });
+
+  const evMap = {};
+  state.events.forEach(e => {
+    const eStart = e.start || '';
+    if (!eStart) return;
+    const hasEnd = !!e.end;
+    const eEnd = e.end || eStart;
+
+    // If no end date, event originally persisted on all days >= start
+    if (!hasEnd) {
+      gridDates.forEach(ds => {
+        if (eStart <= ds) {
+          evMap[ds] = (evMap[ds] || 0) + 1;
+        }
+      });
+    } else {
+      if (eStart <= endDate && eEnd >= startDate) {
+        gridDates.forEach(ds => {
+          if (eStart <= ds && eEnd >= ds) {
+            evMap[ds] = (evMap[ds] || 0) + 1;
+          }
+        });
+      }
+    }
+  });
+
   let html = `<div class="toolbar"><button class="btn ghost" id="prevMonth" aria-label="เดือนก่อนหน้า">‹</button><b style="min-width:190px;text-align:center">${MONTHS_TH[m]} ${y + 543}</b><button class="btn ghost" id="nextMonth" aria-label="เดือนถัดไป">›</button></div>`;
   html += `<div class="calendar">${DAYS_TH.map(x => `<div class="cal-head">${x}</div>`).join('')}`;
+
+  d = new Date(startD);
   for (let i = 0; i < 42; i++) {
-    const ds = d.toISOString().slice(0, 10);
-    const hws = state.homeworks.filter(h => h.dueDate === ds);
-    const evs = state.events.filter(e => e.start <= ds && (!e.end || e.end >= ds));
-    html += `<button class="cal-day ${d.getMonth() !== m ? 'muted' : ''} ${ds === todayStr() ? 'today' : ''}" onclick="openDay('${ds}')">
-      <b>${d.getDate()}</b><div class="dots">${hws.map(() => '<i class="dot hw"></i>').join('')}${evs.map(() => '<i class="dot"></i>').join('')}</div>
+    const ds = gridDates[i];
+    const hwCount = hwMap[ds] || 0;
+    const evCount = evMap[ds] || 0;
+
+    html += `<button class="cal-day ${d.getMonth() !== m ? 'muted' : ''} ${ds === today ? 'today' : ''}" onclick="openDay('${ds}')">
+      <b>${d.getDate()}</b><div class="dots">${'<i class="dot hw"></i>'.repeat(hwCount)}${'<i class="dot"></i>'.repeat(evCount)}</div>
     </button>`;
     d.setDate(d.getDate() + 1);
   }
