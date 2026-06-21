@@ -39,6 +39,7 @@ async function fetchSupabaseTasks() {
  * ฟังก์ชันพื้นฐานสำหรับเพิ่มข้อมูล (Insert) ไปยังตาราง tasks
  */
 async function insertSupabaseTask(task) {
+  if (!isAdmin()) return null;
   if (!supabaseClient) return null;
   try {
     const { data, error } = await supabaseClient
@@ -85,6 +86,12 @@ const uid = () => `${Date.now()}${Math.random().toString(16).slice(2, 8)}`;
 const todayStr = () => new Date().toISOString().slice(0, 10);
 const isAdmin = () => adminMode;
 const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+const getId = el => typeof el === 'string' ? el : el.closest('[data-id]')?.dataset.id;
+const safeHref = url => {
+  const t = String(url || '').trim();
+  if (t.toLowerCase().startsWith('javascript:') || t.toLowerCase().startsWith('data:') || t.toLowerCase().startsWith('vbscript:')) return '#';
+  return t || '#';
+};
 async function sha256(message) {
   const msgUint8 = new TextEncoder().encode(message);
   const hashBuffer = await crypto.subtle.digest('SHA-256', msgUint8);
@@ -327,9 +334,9 @@ function hwCard(hw) {
   const attachments = parseJson(hw.attachments);
   const selected = state.selected.has(hw.id);
   return `<article class="hw ${due}" data-id="${esc(hw.id)}">
-    <input type="checkbox" ${selected ? 'checked' : ''} onchange="toggleSelect('${esc(hw.id)}', this.checked)" class="admin-action" aria-label="เลือกการบ้าน">
-    <button class="check ${hw.done ? 'checked' : ''}" onclick="toggleDone('${esc(hw.id)}')" aria-label="${hw.done ? 'ทำเครื่องหมายว่ายังไม่เสร็จ' : 'ทำเครื่องหมายว่าเสร็จแล้ว'}">${hw.done ? '✓' : ''}</button>
-    <div class="hw-main" onclick="openHomework('${esc(hw.id)}')" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' ')openHomework('${esc(hw.id)}')" aria-label="ดูรายละเอียดการบ้าน">
+    <input type="checkbox" ${selected ? 'checked' : ''} onchange="toggleSelect(this, this.checked)" class="admin-action" aria-label="เลือกการบ้าน">
+    <button class="check ${hw.done ? 'checked' : ''}" onclick="toggleDone(this)" aria-label="${hw.done ? 'ทำเครื่องหมายว่ายังไม่เสร็จ' : 'ทำเครื่องหมายว่าเสร็จแล้ว'}">${hw.done ? '✓' : ''}</button>
+    <div class="hw-main" onclick="openHomework(this)" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' ')openHomework(this)" aria-label="ดูรายละเอียดการบ้าน">
       <div class="hw-title">${esc(hw.title)}</div>
       <div class="meta">
         ${subjectPill(hw.subject)}
@@ -341,17 +348,19 @@ function hwCard(hw) {
       ${hw.description ? `<div class="hint" style="margin-top:8px">${esc(hw.description).slice(0, 120)}</div>` : ''}
     </div>
     <div class="row-actions admin-action">
-      <button class="btn ghost mini" onclick="editHomework('${esc(hw.id)}')">แก้ไข</button>
-      <button class="btn danger mini" onclick="deleteHomework('${esc(hw.id)}')">ลบ</button>
+      <button class="btn ghost mini" onclick="editHomework(this)">แก้ไข</button>
+      <button class="btn danger mini" onclick="deleteHomework(this)">ลบ</button>
     </div>
   </article>`;
 }
 
-window.toggleSelect = (id, checked) => {
+window.toggleSelect = (el, checked) => {
+  const id = getId(el);
   checked ? state.selected.add(id) : state.selected.delete(id);
 };
 
-function toggleDone(id) {
+function toggleDone(el) {
+  const id = getId(el);
   const hw = state.homeworks.find(h => h.id === id);
   if (!hw) return;
   const before = structuredClone(hw);
@@ -365,12 +374,14 @@ function toggleDone(id) {
 }
 
 window.toggleDone = toggleDone;
-window.openHomework = id => {
+window.openHomework = el => {
+  const id = getId(el);
   const hw = state.homeworks.find(h => h.id === id);
   if (!hw) return;
   const attachments = parseJson(hw.attachments);
   const comments = parseJson(hw.comments);
   showModal('รายละเอียดการบ้าน', `
+    <input type="hidden" id="hwEditId" value="${esc(id)}">
     <div class="form-grid">
       <div><span class="label">วิชา</span>${subjectPill(hw.subject)}</div>
       <div><span class="label">วันส่ง</span><div>${thaiDate(hw.dueDate)}</div></div>
@@ -379,16 +390,18 @@ window.openHomework = id => {
     <span class="label">รายละเอียด</span><div class="summary-body">${esc(hw.description || '-')}</div>
     <div style="height:14px"></div>
     <span class="label">Attachments</span>
-    ${attachments.length ? attachments.map(a => `<a class="pill" href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.name || a.url)}</a>`).join(' ') : '<div class="hint">ไม่มีไฟล์แนบ</div>'}
+    ${attachments.length ? attachments.map(a => `<a class="pill" href="${safeHref(a.url)}" target="_blank" rel="noopener">${esc(a.name || a.url)}</a>`).join(' ') : '<div class="hint">ไม่มีไฟล์แนบ</div>'}
     <div style="height:14px"></div>
     <span class="label">โน้ตส่วนตัว</span><div class="summary-body">${esc(hw.personalNotes || '-')}</div>
     <div style="height:14px"></div>
     <span class="label">ความคิดเห็น</span>${comments.length ? comments.map(c => `<div class="hw"><div class="hw-main"><b>${esc(c.name || 'Student')}</b><div class="hint">${thaiDate((c.at || '').slice(0,10))}</div><div>${esc(c.text)}</div></div></div>`).join('') : '<div class="hint">ยังไม่มีความคิดเห็น</div>'}
-  `, `<button class="btn ghost" onclick="closeModal()">ปิด</button><button class="btn primary admin-action" onclick="editHomework('${esc(id)}')">แก้ไข</button>`);
+  `, `<button class="btn ghost" onclick="closeModal()">ปิด</button><button class="btn primary admin-action" onclick="editHomework($('#hwEditId').value)">แก้ไข</button>`);
   renderAdminAccess();
 };
 
-function deleteHomework(id) {
+function deleteHomework(el) {
+  if (!isAdmin()) return;
+  const id = getId(el);
   if (!confirm('ลบการบ้านนี้?')) return;
   const old = [...state.homeworks];
   const item = state.homeworks.find(h => h.id === id);
@@ -403,6 +416,7 @@ function deleteHomework(id) {
 window.deleteHomework = deleteHomework;
 
 function bulkDone() {
+  if (!isAdmin()) return;
   if (!state.selected.size) return toast('ยังไม่ได้เลือกการบ้าน', 'error');
   const old = structuredClone(state.homeworks);
   state.homeworks.forEach(h => { if (state.selected.has(h.id)) h.done = true; });
@@ -415,6 +429,7 @@ function bulkDone() {
 }
 
 function bulkDelete() {
+  if (!isAdmin()) return;
   if (!state.selected.size) return toast('ยังไม่ได้เลือกการบ้าน', 'error');
   if (!confirm(`ลบ ${state.selected.size} รายการ?`)) return;
   const old = structuredClone(state.homeworks);
@@ -432,6 +447,7 @@ function toastWithUndo(message) {
 }
 
 function undoLast() {
+  if (!isAdmin()) return;
   if (!state.undo) return toast('ไม่มีรายการให้ Undo', 'error');
   state.undo();
   state.undo = null;
@@ -440,11 +456,13 @@ function undoLast() {
   toast('Undo แล้ว', 'success');
 }
 
-function editHomework(id = null) {
+function editHomework(el = null) {
   if (!isAdmin()) return openAdminPin();
+  const id = el ? getId(el) : null;
   const hw = id ? state.homeworks.find(h => h.id === id) : null;
   const item = hw || { id: '', title: '', subject: SUBJECTS[0], assignDate: todayStr(), dueDate: '', description: '', attachments: [], grade: '', personalNotes: '', comments: [], recurring: '' };
   showModal(hw ? 'แก้ไขการบ้าน' : 'เพิ่มการบ้าน', `
+    <input type="hidden" id="hwEditId" value="${esc(id || '')}">
     <div class="form-grid">
       ${field('หัวข้อ *','hwTitle', item.title)}
       <div><label class="label">วิชา *</label><select id="hwSubject" class="select">${SUBJECTS.map(s => `<option ${item.subject === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></div>
@@ -461,12 +479,13 @@ function editHomework(id = null) {
     </div>
     <div style="height:12px"></div>
     <label class="label">โน้ตส่วนตัว</label><textarea id="hwNotes">${esc(item.personalNotes || '')}</textarea>
-  `, `<button class="btn ghost" onclick="closeModal()">ยกเลิก</button><button class="btn primary" onclick="saveHomework('${esc(id || '')}')">บันทึก</button>`);
+  `, `<button class="btn ghost" onclick="closeModal()">ยกเลิก</button><button class="btn primary" onclick="saveHomework($('#hwEditId').value)">บันทึก</button>`);
 }
 
 window.editHomework = editHomework;
 
 window.saveHomework = id => {
+  if (!isAdmin()) return;
   const title = $('#hwTitle').value.trim();
   const dueDate = $('#hwDue').value;
   if (!title || !dueDate) return toast('กรอกหัวข้อและวันส่ง', 'error');
@@ -546,7 +565,7 @@ function summaryCard(s) {
     <div class="summary-head"><div class="avatar">${esc((s.author || '?').slice(0,2))}</div><div><b>${esc(s.author || 'Student')}</b><div class="meta">${subjectPill(s.subject)}<span class="pill">${thaiDate((s.createdAt || todayStr()).slice(0,10))}</span></div></div></div>
     <div class="summary-title">${esc(s.title)}</div>
     <div class="summary-body">${esc(s.body)}</div>
-    ${s.link ? `<div style="margin-top:12px"><a class="pill" href="${esc(s.link)}" target="_blank" rel="noopener">เปิดลิงก์แนบ</a></div>` : ''}
+    ${s.link ? `<div style="margin-top:12px"><a class="pill" href="${safeHref(s.link)}" target="_blank" rel="noopener">เปิดลิงก์แนบ</a></div>` : ''}
     ${quiz.length ? `<div class="study-block"><b>Quiz</b>${quiz.map((q, qi) => `<div style="margin-top:12px"><div>${qi + 1}. ${esc(q.q)}</div>${q.opts.map((o, oi) => `<button class="btn ghost quiz-option" onclick="answerQuiz(this,${oi},${Number(q.ans)})">${String.fromCharCode(65 + oi)}. ${esc(o)}</button>`).join('')}</div>`).join('')}</div>` : ''}
     ${flashcards.length ? `<div class="study-block"><b>Flashcards</b><div class="flash-grid">${flashcards.map(f => `<button class="flash" onclick="this.classList.toggle('flipped')"><span class="flash-inner"><span class="flash-front">${esc(f.front)}</span><span class="flash-back">${esc(f.back)}</span></span></button>`).join('')}</div></div>` : ''}
     <div class="study-block"><b>Comments</b>${comments.length ? comments.map(c => `<div class="hint" style="margin-top:8px"><b>${esc(c.name || 'Student')}</b>: ${esc(c.text)}</div>`).join('') : '<div class="hint">ยังไม่มีความคิดเห็น</div>'}</div>
@@ -759,6 +778,7 @@ function openAdminPin() {
 }
 
 function saveSheetSettings() {
+  if (!isAdmin()) return;
   settings.sheetId = extractSheetId($('#sheetId').value.trim());
   settings.scriptUrl = $('#scriptUrl').value.trim();
   saveLocal();
@@ -868,6 +888,7 @@ function dateish(v) {
 }
 
 async function pushSheet() {
+  if (!isAdmin()) return;
   if (!settings.scriptUrl) return toast('ใส่ Apps Script Web App URL ก่อน', 'error');
   try {
     await fetch(settings.scriptUrl, {
@@ -884,6 +905,7 @@ async function pushSheet() {
 }
 
 function editEvent() {
+  if (!isAdmin()) return;
   showModal('เพิ่มกิจกรรม', `
     ${field('ชื่อกิจกรรม *','evTitle','')}
     <div class="form-grid" style="margin-top:12px">${field('วันเริ่ม *','evStart',todayStr(),'date')}${field('วันสิ้นสุด','evEnd','','date')}</div>
@@ -893,6 +915,7 @@ function editEvent() {
 }
 
 window.saveEvent = () => {
+  if (!isAdmin()) return;
   const title = $('#evTitle').value.trim();
   if (!title || !$('#evStart').value) return toast('กรอกชื่อและวันเริ่ม', 'error');
   const item = { id: uid(), title, start: $('#evStart').value, end: $('#evEnd').value, type: $('#evType').value.trim() || 'activity', description: $('#evDesc').value.trim(), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
@@ -905,6 +928,7 @@ window.saveEvent = () => {
 };
 
 function generateRecurring() {
+  if (!isAdmin()) return;
   const old = structuredClone(state.homeworks);
   const created = [];
   state.homeworks.forEach(hw => {
@@ -953,6 +977,7 @@ function download(name, content, type) {
 }
 
 function restoreJson(file) {
+  if (!isAdmin()) return;
   const reader = new FileReader();
   reader.onload = () => {
     try {
@@ -973,6 +998,7 @@ function restoreJson(file) {
 }
 
 function importCsv(file) {
+  if (!isAdmin()) return;
   const reader = new FileReader();
   reader.onload = () => {
     const rows = parseCsv(reader.result);
