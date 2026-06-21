@@ -13,3 +13,7 @@ Encapsulated app logic in an IIFE to prevent console-based state manipulation. T
 ## 2025-05-14 - Visual Noise Reduction via Conditional Badges
 **Learning:** Constant "0" badges in navigation items create visual clutter and can be perceived as an "error" or a "missing piece" by users. Hiding the badge entirely when there are no items (count is 0) improves focus and makes the interface feel cleaner.
 **Action:** When implementing badges for task lists or notifications, ensure they are conditionally rendered or hidden when the count is zero.
+
+## 2025-05-16 - Safe Backdrop Click for Modals
+**Learning:** When implementing "click outside to close" for modals, using a simple `onclick` on the backdrop can trigger if the user starts a mouse drag inside the modal and releases it on the backdrop. Verifying `event.target === this` in the backdrop's click handler ensures the modal only closes if the click actually originated and ended on the backdrop itself.
+**Action:** Always use `if(event.target === this) closeModal()` for backdrop click handlers to prevent accidental closures during text selection or dragging.
