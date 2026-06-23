@@ -283,7 +283,7 @@ function renderHomework() {
       <button class="btn danger admin-action" id="bulkDelete">ลบที่เลือก</button>
     </div>
     <div class="hint" style="margin-bottom:12px">เลือก checkbox หลายรายการเพื่อทำ bulk actions ได้</div>
-    <div class="list">${list.length ? list.map(hwCard).join('') : empty('ไม่พบการบ้าน', 'ลองเปลี่ยนคำค้นหรือเชื่อมต่อ Google Sheet')}</div>`;
+    <div class="list">${list.length ? list.map(hwCard).join('') : (settings.sheetId ? empty('ไม่พบการบ้าน', 'ลองเปลี่ยนคำค้นหา') : empty('ยังไม่ได้เชื่อมต่อ Google Sheet', 'เชื่อมต่อเพื่อซิงค์ข้อมูลการบ้านจากเพื่อนในห้อง', { label: 'เชื่อมต่อตอนนี้', fn: "navigate('admin')" }))}</div>`;
   $('#hwSearch').addEventListener('input', e => { state.search = e.target.value; renderHomework(); });
   $('#filterSubject').addEventListener('change', e => { state.filter = e.target.value; renderHomework(); });
   $('#sortHw').addEventListener('change', e => { state.sort = e.target.value; renderHomework(); });
@@ -532,11 +532,12 @@ function renderSummaries() {
       <input id="summarySearch" class="field search" placeholder="ค้นหาสรุปบทเรียน..." value="${esc(state.search)}">
       <button class="btn primary" id="addSummaryBtn">+ เพิ่มสรุปบทเรียน</button>
     </div>
-    ${list.length ? list.map(summaryCard).join('') : empty('ยังไม่มีสรุปบทเรียน', 'กดเพิ่มสรุปบทเรียนเพื่อโพสต์')}
+    ${list.length ? list.map(summaryCard).join('') : empty('ยังไม่มีสรุปบทเรียน', 'ร่วมแบ่งปันสรุปบทเรียนของคุณให้เพื่อน ๆ', { label: '+ เพิ่มสรุปบทเรียน', fn: 'editSummary()' })}
   `;
   $('#summarySearch').addEventListener('input', e => { state.search = e.target.value; renderSummaries(); });
   $('#addSummaryBtn').addEventListener('click', editSummary);
 }
+window.editSummary = editSummary;
 
 function summaryCard(s) {
   const quiz = parseJson(s.quiz);
@@ -770,14 +771,19 @@ function extractSheetId(input) {
   return m ? m[1] : input;
 }
 
-async function pullSheet() {
-  if (!settings.sheetId) return toast('ใส่ Google Sheet URL หรือ ID ก่อน', 'error');
+async function pullSheet(silent = false) {
+  if (silent instanceof Event) silent = false;
+  if (!settings.sheetId) {
+    if (!silent) toast('เชื่อมต่อ Google Sheet เพื่อซิงค์ข้อมูล', 'info', { label: 'ไปที่หน้า Admin', fn: () => navigate('admin') });
+    return;
+  }
   const btn = $('#syncBtn');
   const originalText = btn.textContent;
-  btn.disabled = true;
-  btn.textContent = '🔄 กำลังซิงค์...';
-
-  toast('กำลังอ่าน Google Sheet...');
+  if (!silent) {
+    btn.disabled = true;
+    btn.textContent = '🔄 กำลังซิงค์...';
+    toast('กำลังอ่าน Google Sheet...');
+  }
   try {
     const [homeworks, summaries, events] = await Promise.all([
       readSheetTab('Homework'),
@@ -790,13 +796,15 @@ async function pullSheet() {
     logAction('pull', 'sheet', { title: settings.sheetId });
     saveLocal();
     render();
-    toast('อ่านข้อมูลจาก Google Sheet แล้ว', 'success');
+    if (!silent) toast('อ่านข้อมูลจาก Google Sheet แล้ว', 'success');
   } catch (err) {
     console.error(err);
-    toast('อ่าน Sheet ไม่สำเร็จ ตรวจสอบสิทธิ์ Anyone with link can view', 'error');
+    if (!silent) toast('อ่าน Sheet ไม่สำเร็จ ตรวจสอบสิทธิ์ Anyone with link can view', 'error');
   } finally {
-    btn.disabled = false;
-    btn.textContent = originalText;
+    if (!silent) {
+      btn.disabled = false;
+      btn.textContent = originalText;
+    }
   }
 }
 
@@ -868,7 +876,13 @@ function dateish(v) {
 }
 
 async function pushSheet() {
-  if (!settings.scriptUrl) return toast('ใส่ Apps Script Web App URL ก่อน', 'error');
+  if (!settings.scriptUrl) return toast('ตั้งค่า Apps Script URL ในหน้า Admin เพื่อส่งข้อมูล', 'info', { label: 'ไปที่หน้า Admin', fn: () => navigate('admin') });
+  const btn = $('#pushSheet');
+  const originalText = btn ? btn.textContent : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = '⏳ กำลังส่งข้อมูล...';
+  }
   try {
     await fetch(settings.scriptUrl, {
       method: 'POST',
@@ -880,6 +894,11 @@ async function pushSheet() {
   } catch (err) {
     console.error(err);
     toast('Push ไม่สำเร็จ ตรวจสอบ Apps Script URL', 'error');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = originalText;
+    }
   }
 }
 
@@ -1014,8 +1033,13 @@ function field(label, id, value = '', type = 'text') {
   return `<div><label class="label" for="${id}">${label}</label><input id="${id}" class="field" type="${type}" value="${esc(value)}"></div>`;
 }
 
-function empty(title, body) {
-  return `<div class="empty"><strong>${esc(title)}</strong>${body ? `<span>${esc(body)}</span>` : ''}</div>`;
+function empty(title, body, action) {
+  let html = `<div class="empty"><strong>${esc(title)}</strong>${body ? `<span>${esc(body)}</span>` : ''}`;
+  if (action) {
+    html += `<div class="empty-action"><button class="btn primary" onclick="${action.fn}">${esc(action.label)}</button></div>`;
+  }
+  html += `</div>`;
+  return html;
 }
 
 function openSidebar() { $('#sidebar').classList.add('open'); $('#sidebarOverlay').classList.add('open'); }
@@ -1069,5 +1093,6 @@ document.addEventListener('DOMContentLoaded', () => {
   render();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
   setTimeout(requestNotifications, 1200);
+  if (settings.sheetId) setTimeout(() => pullSheet(true), 1500);
 });
 })();
