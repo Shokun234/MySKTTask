@@ -221,11 +221,36 @@ function renderAdminAccess() {
 }
 
 function renderDashboard() {
-  const pending = state.homeworks.filter(h => !h.done && h.dueDate >= todayStr()).length;
-  const overdue = state.homeworks.filter(h => !h.done && h.dueDate < todayStr()).length;
-  const done = state.homeworks.filter(h => h.done).length;
+  const now = todayStr();
+  const month = now.slice(0, 7);
+  let pending = 0, overdue = 0, done = 0;
+  const subjectsMap = {};
+
+  // Bolt: Single O(N) pass to calculate all statistics and per-subject progress.
+  // This avoids multiple filter/map operations and nested loops in progressHtml.
+  state.homeworks.forEach(h => {
+    if (h.done) done++;
+    else if (h.dueDate < now) overdue++;
+    else pending++;
+
+    if (h.subject) {
+      if (!subjectsMap[h.subject]) subjectsMap[h.subject] = { total: 0, done: 0 };
+      subjectsMap[h.subject].total++;
+      if (h.done) subjectsMap[h.subject].done++;
+    }
+  });
+
   const soon = getHomeworkList().filter(h => !h.done).slice(0, 5);
-  const monthEvents = state.events.filter(e => e.start?.slice(0, 7) === todayStr().slice(0, 7)).slice(0, 5);
+
+  // Bolt: Early-exit loop to find the first 5 events of the current month.
+  const monthEvents = [];
+  for (const e of state.events) {
+    if (e.start?.startsWith(month)) {
+      monthEvents.push(e);
+      if (monthEvents.length >= 5) break;
+    }
+  }
+
   $('#page-dashboard').innerHTML = `
     <div class="grid stats">
       ${stat('งานรอส่ง', pending)}
@@ -246,7 +271,7 @@ function renderDashboard() {
     <div style="height:18px"></div>
     <div class="card">
       <div class="card-head"><div class="card-title">Progress per subject</div></div>
-      <div class="card-body">${progressHtml()}</div>
+      <div class="card-body">${progressHtml(subjectsMap)}</div>
     </div>`;
 }
 
@@ -254,13 +279,12 @@ function stat(label, value, color = '') {
   return `<div class="stat ${color}"><div class="stat-num">${value}</div><div class="stat-label">${label}</div></div>`;
 }
 
-function progressHtml() {
-  const subjects = [...new Set(state.homeworks.map(h => h.subject).filter(Boolean))];
+function progressHtml(subjectsMap) {
+  const subjects = Object.keys(subjectsMap || {});
   if (!subjects.length) return empty('ยังไม่มีข้อมูลสำหรับกราฟ', '');
   return subjects.map(subject => {
-    const list = state.homeworks.filter(h => h.subject === subject);
-    const done = list.filter(h => h.done).length;
-    const pct = Math.round((done / list.length) * 100);
+    const { done, total } = subjectsMap[subject];
+    const pct = Math.round((done / total) * 100);
     return `<div class="progress-row"><div>${esc(subject)}</div><div class="bar"><i style="width:${pct}%"></i></div><div>${pct}%</div></div>`;
   }).join('');
 }

@@ -5,3 +5,7 @@
 ## 2025-05-14 - Dangers of Naive Date Caching
 **Learning:** Caching a "today" date string in a global variable without an automatic invalidation strategy (e.g., at midnight) can lead to stale data if the application stays open for long periods.
 **Action:** Only cache such values within a single logical operation (like a render pass) or use a robust invalidation mechanism if global caching is necessary.
+
+## 2026-06-23 - Dashboard Performance and Nested Filter Passes
+**Learning:** Performing multiple independent `filter` operations on a large dataset and then iterating over unique keys for further filtering (as seen in the original `renderDashboard` and `progressHtml`) creates an $O(S \times N)$ bottleneck.
+**Action:** Consolidate multiple data-gathering requirements into a single $O(N)$ pass using a hash map for aggregation. This drastically reduces the number of iterations and redundant checks.
