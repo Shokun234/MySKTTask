@@ -68,6 +68,7 @@ let state = {
   selected: new Set(),
   undo: null,
   calDate: new Date(),
+  lastFocus: null,
 };
 
 let settings = {
@@ -1005,10 +1006,27 @@ function parseCsv(text) {
 }
 
 function showModal(title, body, foot = '<button class="btn ghost" onclick="closeModal()">ปิด</button>') {
-  $('#modalRoot').innerHTML = `<div class="modal-backdrop"><div class="modal"><div class="modal-head"><strong>${esc(title)}</strong><button class="btn ghost mini" onclick="closeModal()">ปิด</button></div><div class="modal-body">${body}</div><div class="modal-foot">${foot}</div></div></div>`;
+  state.lastFocus = document.activeElement;
+  $('#modalRoot').innerHTML = `
+    <div class="modal-backdrop" onclick="if(event.target === this) closeModal()">
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+        <div class="modal-head">
+          <strong id="modalTitle">${esc(title)}</strong>
+          <button class="btn ghost mini" onclick="closeModal()">ปิด</button>
+        </div>
+        <div class="modal-body">${body}</div>
+        <div class="modal-foot">${foot}</div>
+      </div>
+    </div>`;
 }
 
-window.closeModal = () => { $('#modalRoot').innerHTML = ''; };
+window.closeModal = () => {
+  $('#modalRoot').innerHTML = '';
+  if (state.lastFocus) {
+    state.lastFocus.focus();
+    state.lastFocus = null;
+  }
+};
 
 function field(label, id, value = '', type = 'text') {
   return `<div><label class="label" for="${id}">${label}</label><input id="${id}" class="field" type="${type}" value="${esc(value)}"></div>`;
@@ -1069,5 +1087,9 @@ document.addEventListener('DOMContentLoaded', () => {
   render();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
   setTimeout(requestNotifications, 1200);
+
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && $('#modalRoot').innerHTML) closeModal();
+  });
 });
 })();
