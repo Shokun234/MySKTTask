@@ -68,6 +68,7 @@ let state = {
   selected: new Set(),
   undo: null,
   calDate: new Date(),
+  lastFocus: null,
 };
 
 let settings = {
@@ -236,7 +237,7 @@ function renderDashboard() {
     <div class="grid two-col">
       <div class="card">
         <div class="card-head"><div class="card-title">การบ้านที่ต้องส่งเร็ว ๆ นี้</div></div>
-        <div class="card-body"><div class="list">${soon.length ? soon.map(hwCard).join('') : empty('ยังไม่มีการบ้าน', 'เชื่อม Google Sheet หรือให้ Admin เพิ่มรายการ')}</div></div>
+        <div class="card-body"><div class="list">${soon.length ? soon.map(hwCard).join('') : empty('ยังไม่มีการบ้าน', 'เชื่อม Google Sheet เพื่อซิงค์ข้อมูล', { label: '🔄 ซิงค์ตอนนี้', fn: 'pullSheet()' })}</div></div>
       </div>
       <div class="card">
         <div class="card-head"><div class="card-title">กิจกรรมเดือนนี้</div></div>
@@ -283,7 +284,7 @@ function renderHomework() {
       <button class="btn danger admin-action" id="bulkDelete">ลบที่เลือก</button>
     </div>
     <div class="hint" style="margin-bottom:12px">เลือก checkbox หลายรายการเพื่อทำ bulk actions ได้</div>
-    <div class="list">${list.length ? list.map(hwCard).join('') : empty('ไม่พบการบ้าน', 'ลองเปลี่ยนคำค้นหรือเชื่อมต่อ Google Sheet')}</div>`;
+    <div class="list">${list.length ? list.map(hwCard).join('') : empty('ไม่พบการบ้าน', 'ลองเปลี่ยนคำค้นหรือซิงค์จาก Google Sheet', { label: '🔄 ซิงค์ตอนนี้', fn: 'pullSheet()' })}</div>`;
   $('#hwSearch').addEventListener('input', e => { state.search = e.target.value; renderHomework(); });
   $('#filterSubject').addEventListener('change', e => { state.filter = e.target.value; renderHomework(); });
   $('#sortHw').addEventListener('change', e => { state.sort = e.target.value; renderHomework(); });
@@ -341,8 +342,8 @@ function hwCard(hw) {
       ${hw.description ? `<div class="hint" style="margin-top:8px">${esc(hw.description).slice(0, 120)}</div>` : ''}
     </div>
     <div class="row-actions admin-action">
-      <button class="btn ghost mini" onclick="editHomework('${esc(hw.id)}')">แก้ไข</button>
-      <button class="btn danger mini" onclick="deleteHomework('${esc(hw.id)}')">ลบ</button>
+      <button class="btn ghost mini" onclick="editHomework('${esc(hw.id)}')" aria-label="แก้ไข ${esc(hw.title)}">แก้ไข</button>
+      <button class="btn danger mini" onclick="deleteHomework('${esc(hw.id)}')" aria-label="ลบ ${esc(hw.title)}">ลบ</button>
     </div>
   </article>`;
 }
@@ -365,6 +366,7 @@ function toggleDone(id) {
 }
 
 window.toggleDone = toggleDone;
+window.pullSheet = pullSheet;
 window.openHomework = id => {
   const hw = state.homeworks.find(h => h.id === id);
   if (!hw) return;
@@ -771,7 +773,7 @@ function extractSheetId(input) {
 }
 
 async function pullSheet() {
-  if (!settings.sheetId) return toast('ใส่ Google Sheet URL หรือ ID ก่อน', 'error');
+  if (!settings.sheetId) return toast('ยังไม่มี ID ของ Google Sheet', 'error', { label: 'ไปหน้า Admin', fn: () => navigate('admin') });
   const btn = $('#syncBtn');
   const originalText = btn.textContent;
   btn.disabled = true;
@@ -1005,17 +1007,38 @@ function parseCsv(text) {
 }
 
 function showModal(title, body, foot = '<button class="btn ghost" onclick="closeModal()">ปิด</button>') {
-  $('#modalRoot').innerHTML = `<div class="modal-backdrop"><div class="modal"><div class="modal-head"><strong>${esc(title)}</strong><button class="btn ghost mini" onclick="closeModal()">ปิด</button></div><div class="modal-body">${body}</div><div class="modal-foot">${foot}</div></div></div>`;
+  state.lastFocus = document.activeElement;
+  $('#modalRoot').innerHTML = `
+    <div class="modal-backdrop" onclick="if(event.target===this)closeModal()">
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+        <div class="modal-head">
+          <strong id="modalTitle">${esc(title)}</strong>
+          <button class="btn ghost mini" onclick="closeModal()" aria-label="ปิด">ปิด</button>
+        </div>
+        <div class="modal-body">${body}</div>
+        <div class="modal-foot">${foot}</div>
+      </div>
+    </div>`;
 }
 
-window.closeModal = () => { $('#modalRoot').innerHTML = ''; };
+window.closeModal = () => {
+  $('#modalRoot').innerHTML = '';
+  if (state.lastFocus) {
+    state.lastFocus.focus();
+    state.lastFocus = null;
+  }
+};
 
 function field(label, id, value = '', type = 'text') {
   return `<div><label class="label" for="${id}">${label}</label><input id="${id}" class="field" type="${type}" value="${esc(value)}"></div>`;
 }
 
-function empty(title, body) {
-  return `<div class="empty"><strong>${esc(title)}</strong>${body ? `<span>${esc(body)}</span>` : ''}</div>`;
+function empty(title, body, action) {
+  return `<div class="empty">
+    <strong>${esc(title)}</strong>
+    ${body ? `<div class="hint">${esc(body)}</div>` : ''}
+    ${action ? `<div class="empty-action"><button class="btn ghost" onclick="${action.fn}">${esc(action.label)}</button></div>` : ''}
+  </div>`;
 }
 
 function openSidebar() { $('#sidebar').classList.add('open'); $('#sidebarOverlay').classList.add('open'); }
