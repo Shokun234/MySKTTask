@@ -49,3 +49,5 @@ button:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 .hw-main:focus-visible{outline:2px solid var(--blue);outline-offset:4px;border-radius:4px}
 .admin-hidden{display:none!important}
 @media(max-width:950px){.sidebar{transform:translateX(-100%);transition:.2s}.sidebar.open{transform:none}.sidebar-overlay.open{display:block;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:15}.main{margin-left:0}.icon-btn{display:inline-flex}.two-col,.form-grid{grid-template-columns:1fr}.topbar{height:auto;min-height:72px;padding:12px}.content{padding:16px}.topbar-actions{width:100%;margin-left:0}.topbar-actions .btn{flex:1}}
+
+.empty-action { margin-top: 16px; }
