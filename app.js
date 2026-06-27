@@ -195,7 +195,6 @@ function navigate(page) {
   render();
 }
 window.navigate = navigate;
-
 function render() {
   renderAdminAccess();
   updateBadge();
@@ -226,6 +225,11 @@ function renderDashboard() {
   const done = state.homeworks.filter(h => h.done).length;
   const soon = getHomeworkList().filter(h => !h.done).slice(0, 5);
   const monthEvents = state.events.filter(e => e.start?.slice(0, 7) === todayStr().slice(0, 7)).slice(0, 5);
+
+  const hwEmpty = settings.sheetId
+    ? empty('ยังไม่มีการบ้าน', 'เชื่อมต่อ Google Sheet แล้ว แต่ยังไม่มีข้อมูล', { label: '🔄 ซิงค์ Sheets', fn: 'pullSheet()' })
+    : empty('ยังไม่มีการบ้าน', 'เชื่อม Google Sheet เพื่อเริ่มใช้งาน', { label: '⚙️ ไปที่หน้า Admin', fn: "navigate('admin')" });
+
   $('#page-dashboard').innerHTML = `
     <div class="grid stats">
       ${stat('งานรอส่ง', pending)}
@@ -236,7 +240,7 @@ function renderDashboard() {
     <div class="grid two-col">
       <div class="card">
         <div class="card-head"><div class="card-title">การบ้านที่ต้องส่งเร็ว ๆ นี้</div></div>
-        <div class="card-body"><div class="list">${soon.length ? soon.map(hwCard).join('') : empty('ยังไม่มีการบ้าน', 'เชื่อม Google Sheet หรือให้ Admin เพิ่มรายการ')}</div></div>
+        <div class="card-body"><div class="list">${soon.length ? soon.map(hwCard).join('') : hwEmpty}</div></div>
       </div>
       <div class="card">
         <div class="card-head"><div class="card-title">กิจกรรมเดือนนี้</div></div>
@@ -267,6 +271,10 @@ function progressHtml() {
 
 function renderHomework() {
   const list = getHomeworkList();
+  const hwEmpty = settings.sheetId
+    ? empty('ไม่พบการบ้าน', 'ลองเปลี่ยนคำค้น หรือซิงค์ข้อมูลใหม่', { label: '🔄 ซิงค์ Sheets', fn: 'pullSheet()' })
+    : empty('ไม่พบการบ้าน', 'ลองเปลี่ยนคำค้น หรือเชื่อมต่อ Google Sheet', { label: '⚙️ ไปที่หน้า Admin', fn: "navigate('admin')" });
+
   $('#page-homework').innerHTML = `
     <div class="toolbar">
       <input id="hwSearch" class="field search" placeholder="ค้นหาการบ้าน วิชา รายละเอียด หรือโน้ต..." value="${esc(state.search)}">
@@ -283,7 +291,7 @@ function renderHomework() {
       <button class="btn danger admin-action" id="bulkDelete">ลบที่เลือก</button>
     </div>
     <div class="hint" style="margin-bottom:12px">เลือก checkbox หลายรายการเพื่อทำ bulk actions ได้</div>
-    <div class="list">${list.length ? list.map(hwCard).join('') : empty('ไม่พบการบ้าน', 'ลองเปลี่ยนคำค้นหรือเชื่อมต่อ Google Sheet')}</div>`;
+    <div class="list">${list.length ? list.map(hwCard).join('') : hwEmpty}</div>`;
   $('#hwSearch').addEventListener('input', e => { state.search = e.target.value; renderHomework(); });
   $('#filterSubject').addEventListener('change', e => { state.filter = e.target.value; renderHomework(); });
   $('#sortHw').addEventListener('change', e => { state.sort = e.target.value; renderHomework(); });
@@ -705,9 +713,9 @@ function renderAdmin() {
         </div>
       </div></div>
       <div class="card"><div class="card-head"><div class="card-title">Google Sheets เชื่อมง่าย</div></div><div class="card-body">
-        ${field('Google Sheet URL หรือ ID','sheetId', settings.sheetId)}
+        ${field('Google Sheet URL หรือ ID','sheetId', settings.sheetId, 'text', 'URL หรือ ID เช่น 1A2B3C...')}
         <div style="height:10px"></div>
-        ${field('Apps Script Web App URL สำหรับ update','scriptUrl', settings.scriptUrl)}
+        ${field('Apps Script Web App URL สำหรับ update','scriptUrl', settings.scriptUrl, 'text', 'https://script.google.com/macros/s/...')}
         <p class="hint" style="margin-top:8px">ถ้าใส่แค่ Sheet URL ทุกคนจะอ่านข้อมูลได้จาก Sheet. ถ้าใส่ Apps Script URL ด้วย Admin จะกด Push เพื่ออัปเดต Sheet ได้.</p>
         <div class="toolbar" style="margin-top:14px"><button class="btn primary" id="saveSheet">บันทึกการเชื่อมต่อ</button><button class="btn ghost" id="pullSheet">อ่านจาก Sheet</button><button class="btn ghost" id="pushSheet">Push ไป Sheet</button></div>
       </div></div>
@@ -771,7 +779,7 @@ function extractSheetId(input) {
 }
 
 async function pullSheet() {
-  if (!settings.sheetId) return toast('ใส่ Google Sheet URL หรือ ID ก่อน', 'error');
+  if (!settings.sheetId) return toast('ใส่ Google Sheet URL หรือ ID ก่อน', 'error', { label: '⚙️ ไปที่ Admin', fn: () => navigate('admin') });
   const btn = $('#syncBtn');
   const originalText = btn.textContent;
   btn.disabled = true;
@@ -799,6 +807,7 @@ async function pullSheet() {
     btn.textContent = originalText;
   }
 }
+window.pullSheet = pullSheet;
 
 async function readSheetTab(tab) {
   const url = `https://docs.google.com/spreadsheets/d/${settings.sheetId}/gviz/tq?tqx=out:json&sheet=${encodeURIComponent(tab)}&cacheBust=${Date.now()}`;
@@ -868,7 +877,7 @@ function dateish(v) {
 }
 
 async function pushSheet() {
-  if (!settings.scriptUrl) return toast('ใส่ Apps Script Web App URL ก่อน', 'error');
+  if (!settings.scriptUrl) return toast('ใส่ Apps Script Web App URL ก่อน', 'error', { label: '⚙️ ไปที่ Admin', fn: () => navigate('admin') });
   try {
     await fetch(settings.scriptUrl, {
       method: 'POST',
@@ -1010,12 +1019,12 @@ function showModal(title, body, foot = '<button class="btn ghost" onclick="close
 
 window.closeModal = () => { $('#modalRoot').innerHTML = ''; };
 
-function field(label, id, value = '', type = 'text') {
-  return `<div><label class="label" for="${id}">${label}</label><input id="${id}" class="field" type="${type}" value="${esc(value)}"></div>`;
+function field(label, id, value = '', type = 'text', placeholder = '') {
+  return `<div><label class="label" for="${id}">${label}</label><input id="${id}" class="field" type="${type}" value="${esc(value)}" placeholder="${esc(placeholder)}"></div>`;
 }
 
-function empty(title, body) {
-  return `<div class="empty"><strong>${esc(title)}</strong>${body ? `<span>${esc(body)}</span>` : ''}</div>`;
+function empty(title, body, action = null) {
+  return `<div class="empty"><strong>${esc(title)}</strong>${body ? `<span>${esc(body)}</span>` : ''}${action ? `<div class="empty-action"><button class="btn primary" onclick="${action.fn}">${action.label}</button></div>` : ''}</div>`;
 }
 
 function openSidebar() { $('#sidebar').classList.add('open'); $('#sidebarOverlay').classList.add('open'); }
