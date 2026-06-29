@@ -501,14 +501,31 @@ function renderCalendar() {
   const m = state.calDate.getMonth();
   let d = new Date(y, m, 1);
   d.setDate(d.getDate() - d.getDay());
+
+  // Bolt: Optimized render by pre-calculating homework counts and pre-filtering events.
+  // This reduces complexity from O(42 * (N + E)) to O(N + E + 42 * E_relevant).
+  const today = todayStr();
+  const startDS = d.toISOString().slice(0, 10);
+  const endD = new Date(d);
+  endD.setDate(endD.getDate() + 41);
+  const endDS = endD.toISOString().slice(0, 10);
+
+  const hwMap = {};
+  state.homeworks.forEach(h => {
+    if (h.dueDate && h.dueDate >= startDS && h.dueDate <= endDS) {
+      hwMap[h.dueDate] = (hwMap[h.dueDate] || 0) + 1;
+    }
+  });
+  const relevantEvents = state.events.filter(e => e.start <= endDS && (!e.end || e.end >= startDS));
+
   let html = `<div class="toolbar"><button class="btn ghost" id="prevMonth" aria-label="เดือนก่อนหน้า">‹</button><b style="min-width:190px;text-align:center">${MONTHS_TH[m]} ${y + 543}</b><button class="btn ghost" id="nextMonth" aria-label="เดือนถัดไป">›</button></div>`;
   html += `<div class="calendar">${DAYS_TH.map(x => `<div class="cal-head">${x}</div>`).join('')}`;
   for (let i = 0; i < 42; i++) {
     const ds = d.toISOString().slice(0, 10);
-    const hws = state.homeworks.filter(h => h.dueDate === ds);
-    const evs = state.events.filter(e => e.start <= ds && (!e.end || e.end >= ds));
-    html += `<button class="cal-day ${d.getMonth() !== m ? 'muted' : ''} ${ds === todayStr() ? 'today' : ''}" onclick="openDay('${ds}')">
-      <b>${d.getDate()}</b><div class="dots">${hws.map(() => '<i class="dot hw"></i>').join('')}${evs.map(() => '<i class="dot"></i>').join('')}</div>
+    const hwCount = hwMap[ds] || 0;
+    const evs = relevantEvents.filter(e => e.start <= ds && (!e.end || e.end >= ds));
+    html += `<button class="cal-day ${d.getMonth() !== m ? 'muted' : ''} ${ds === today ? 'today' : ''}" onclick="openDay('${ds}')">
+      <b>${d.getDate()}</b><div class="dots">${'<i class="dot hw"></i>'.repeat(hwCount)}${'<i class="dot"></i>'.repeat(evs.length)}</div>
     </button>`;
     d.setDate(d.getDate() + 1);
   }
@@ -1070,4 +1087,5 @@ document.addEventListener('DOMContentLoaded', () => {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
   setTimeout(requestNotifications, 1200);
 });
+
 })();
