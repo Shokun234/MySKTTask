@@ -114,7 +114,9 @@ function loadLocal() {
   state.events = saved.events || [];
   state.activity = saved.activity || [];
   settings = { ...settings, ...parseJson(localStorage.getItem(SETTINGS_KEY), {}) };
-  document.body.classList.toggle('light', settings.theme === 'light');
+  const isLight = settings.theme === 'light';
+  document.body.classList.toggle('light', isLight);
+  $('#themeToggle')?.setAttribute('aria-checked', isLight);
 }
 
 function logAction(action, type, item = {}) {
@@ -195,6 +197,8 @@ function navigate(page) {
   render();
 }
 window.navigate = navigate;
+window.pullSheet = pullSheet;
+window.render = render;
 
 function render() {
   renderAdminAccess();
@@ -226,6 +230,10 @@ function renderDashboard() {
   const done = state.homeworks.filter(h => h.done).length;
   const soon = getHomeworkList().filter(h => !h.done).slice(0, 5);
   const monthEvents = state.events.filter(e => e.start?.slice(0, 7) === todayStr().slice(0, 7)).slice(0, 5);
+  const hwEmpty = settings.sheetId
+    ? { label: '🔄 ซิงค์ตอนนี้', fn: 'pullSheet()' }
+    : { label: '⚙️ ตั้งค่า Sheet', fn: 'navigate(\'admin\')' };
+
   $('#page-dashboard').innerHTML = `
     <div class="grid stats">
       ${stat('งานรอส่ง', pending)}
@@ -236,7 +244,7 @@ function renderDashboard() {
     <div class="grid two-col">
       <div class="card">
         <div class="card-head"><div class="card-title">การบ้านที่ต้องส่งเร็ว ๆ นี้</div></div>
-        <div class="card-body"><div class="list">${soon.length ? soon.map(hwCard).join('') : empty('ยังไม่มีการบ้าน', 'เชื่อม Google Sheet หรือให้ Admin เพิ่มรายการ')}</div></div>
+        <div class="card-body"><div class="list">${soon.length ? soon.map(hwCard).join('') : empty('ยังไม่มีการบ้าน', 'ซิงค์ข้อมูลจาก Google Sheets เพื่อดูงานล่าสุด', hwEmpty)}</div></div>
       </div>
       <div class="card">
         <div class="card-head"><div class="card-title">กิจกรรมเดือนนี้</div></div>
@@ -267,6 +275,10 @@ function progressHtml() {
 
 function renderHomework() {
   const list = getHomeworkList();
+  const hwEmpty = settings.sheetId
+    ? { label: '🔄 ซิงค์ตอนนี้', fn: 'pullSheet()' }
+    : { label: '⚙️ ตั้งค่า Sheet', fn: 'navigate(\'admin\')' };
+
   $('#page-homework').innerHTML = `
     <div class="toolbar">
       <input id="hwSearch" class="field search" placeholder="ค้นหาการบ้าน วิชา รายละเอียด หรือโน้ต..." value="${esc(state.search)}">
@@ -283,7 +295,7 @@ function renderHomework() {
       <button class="btn danger admin-action" id="bulkDelete">ลบที่เลือก</button>
     </div>
     <div class="hint" style="margin-bottom:12px">เลือก checkbox หลายรายการเพื่อทำ bulk actions ได้</div>
-    <div class="list">${list.length ? list.map(hwCard).join('') : empty('ไม่พบการบ้าน', 'ลองเปลี่ยนคำค้นหรือเชื่อมต่อ Google Sheet')}</div>`;
+    <div class="list">${list.length ? list.map(hwCard).join('') : empty('ไม่พบการบ้าน', 'ลองเปลี่ยนคำค้นหรือซิงค์ข้อมูลจาก Google Sheets', hwEmpty)}</div>`;
   $('#hwSearch').addEventListener('input', e => { state.search = e.target.value; renderHomework(); });
   $('#filterSubject').addEventListener('change', e => { state.filter = e.target.value; renderHomework(); });
   $('#sortHw').addEventListener('change', e => { state.sort = e.target.value; renderHomework(); });
@@ -705,9 +717,9 @@ function renderAdmin() {
         </div>
       </div></div>
       <div class="card"><div class="card-head"><div class="card-title">Google Sheets เชื่อมง่าย</div></div><div class="card-body">
-        ${field('Google Sheet URL หรือ ID','sheetId', settings.sheetId)}
+        ${field('Google Sheet URL หรือ ID','sheetId', settings.sheetId, 'text', 'https://docs.google.com/spreadsheets/d/...')}
         <div style="height:10px"></div>
-        ${field('Apps Script Web App URL สำหรับ update','scriptUrl', settings.scriptUrl)}
+        ${field('Apps Script Web App URL สำหรับ update','scriptUrl', settings.scriptUrl, 'text', 'https://script.google.com/macros/s/...')}
         <p class="hint" style="margin-top:8px">ถ้าใส่แค่ Sheet URL ทุกคนจะอ่านข้อมูลได้จาก Sheet. ถ้าใส่ Apps Script URL ด้วย Admin จะกด Push เพื่ออัปเดต Sheet ได้.</p>
         <div class="toolbar" style="margin-top:14px"><button class="btn primary" id="saveSheet">บันทึกการเชื่อมต่อ</button><button class="btn ghost" id="pullSheet">อ่านจาก Sheet</button><button class="btn ghost" id="pushSheet">Push ไป Sheet</button></div>
       </div></div>
@@ -770,14 +782,17 @@ function extractSheetId(input) {
   return m ? m[1] : input;
 }
 
-async function pullSheet() {
-  if (!settings.sheetId) return toast('ใส่ Google Sheet URL หรือ ID ก่อน', 'error');
+async function pullSheet(silent = false) {
+  if (!settings.sheetId) {
+    if (!silent) toast('ยังไม่ได้เชื่อมต่อ Google Sheet', 'error', { label: 'ไปที่ Admin', fn: () => navigate('admin') });
+    return;
+  }
   const btn = $('#syncBtn');
   const originalText = btn.textContent;
   btn.disabled = true;
   btn.textContent = '🔄 กำลังซิงค์...';
 
-  toast('กำลังอ่าน Google Sheet...');
+  if (!silent) toast('กำลังอ่าน Google Sheet...');
   try {
     const [homeworks, summaries, events] = await Promise.all([
       readSheetTab('Homework'),
@@ -1010,12 +1025,16 @@ function showModal(title, body, foot = '<button class="btn ghost" onclick="close
 
 window.closeModal = () => { $('#modalRoot').innerHTML = ''; };
 
-function field(label, id, value = '', type = 'text') {
-  return `<div><label class="label" for="${id}">${label}</label><input id="${id}" class="field" type="${type}" value="${esc(value)}"></div>`;
+function field(label, id, value = '', type = 'text', placeholder = '') {
+  return `<div><label class="label" for="${id}">${label}</label><input id="${id}" class="field" type="${type}" value="${esc(value)}" placeholder="${esc(placeholder)}"></div>`;
 }
 
-function empty(title, body) {
-  return `<div class="empty"><strong>${esc(title)}</strong>${body ? `<span>${esc(body)}</span>` : ''}</div>`;
+function empty(title, body, action = null) {
+  return `<div class="empty">
+    <strong>${esc(title)}</strong>
+    ${body ? `<div class="hint">${esc(body)}</div>` : ''}
+    ${action ? `<div class="empty-action" style="margin-top:16px"><button class="btn primary" onclick="${action.fn}">${esc(action.label)}</button></div>` : ''}
+  </div>`;
 }
 
 function openSidebar() { $('#sidebar').classList.add('open'); $('#sidebarOverlay').classList.add('open'); }
@@ -1029,8 +1048,10 @@ function bindChrome() {
   $('#menuBtn').addEventListener('click', openSidebar);
   $('#sidebarOverlay').addEventListener('click', closeSidebar);
   $('#themeToggle').addEventListener('click', () => {
-    settings.theme = settings.theme === 'light' ? 'dark' : 'light';
-    document.body.classList.toggle('light', settings.theme === 'light');
+    const isLight = settings.theme !== 'light';
+    settings.theme = isLight ? 'light' : 'dark';
+    document.body.classList.toggle('light', isLight);
+    $('#themeToggle').setAttribute('aria-checked', isLight);
     saveLocal();
   });
   $('#adminBtn').addEventListener('click', openAdminPin);
@@ -1067,6 +1088,7 @@ document.addEventListener('DOMContentLoaded', () => {
   loadLocal();
   bindChrome();
   render();
+  if (settings.sheetId) pullSheet(true);
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
   setTimeout(requestNotifications, 1200);
 });
