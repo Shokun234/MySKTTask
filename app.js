@@ -255,12 +255,18 @@ function stat(label, value, color = '') {
 }
 
 function progressHtml() {
-  const subjects = [...new Set(state.homeworks.map(h => h.subject).filter(Boolean))];
+  const stats = {};
+  state.homeworks.forEach(h => {
+    if (!h.subject) return;
+    if (!stats[h.subject]) stats[h.subject] = { total: 0, done: 0 };
+    stats[h.subject].total++;
+    if (h.done) stats[h.subject].done++;
+  });
+  const subjects = Object.keys(stats);
   if (!subjects.length) return empty('ยังไม่มีข้อมูลสำหรับกราฟ', '');
   return subjects.map(subject => {
-    const list = state.homeworks.filter(h => h.subject === subject);
-    const done = list.filter(h => h.done).length;
-    const pct = Math.round((done / list.length) * 100);
+    const { total, done } = stats[subject];
+    const pct = Math.round((done / total) * 100);
     return `<div class="progress-row"><div>${esc(subject)}</div><div class="bar"><i style="width:${pct}%"></i></div><div>${pct}%</div></div>`;
   }).join('');
 }
