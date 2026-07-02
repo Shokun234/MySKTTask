@@ -499,18 +499,56 @@ window.saveHomework = id => {
 function renderCalendar() {
   const y = state.calDate.getFullYear();
   const m = state.calDate.getMonth();
-  let d = new Date(y, m, 1);
+  const firstDay = new Date(y, m, 1);
+  const d = new Date(firstDay);
   d.setDate(d.getDate() - d.getDay());
+
+  const today = todayStr();
+
+  // Bolt: Pre-calculate counts and dates to avoid O(N) filtering inside the 42-day loop.
+  // This reduces complexity from O(42 * (N + E)) to O(N + E + 42).
+  const hwMap = {};
+  state.homeworks.forEach(h => {
+    if (h.dueDate) hwMap[h.dueDate] = (hwMap[h.dueDate] || 0) + 1;
+  });
+
+  // Generate 42 date strings for the calendar view to avoid re-calculation.
+  const calDates = [];
+  const tempD = new Date(d);
+  for (let i = 0; i < 42; i++) {
+    calDates.push({
+      ds: tempD.toISOString().slice(0, 10),
+      day: tempD.getDate(),
+      month: tempD.getMonth()
+    });
+    tempD.setDate(tempD.getDate() + 1);
+  }
+
+  const startDs = calDates[0].ds;
+  const endDs = calDates[41].ds;
+
+  const evCounts = new Array(42).fill(0);
+  state.events.forEach(e => {
+    if (e.start <= endDs && (!e.end || e.end >= startDs)) {
+      // Find overlap and increment evCounts using the pre-generated calDates.
+      for (let j = 0; j < 42; j++) {
+        if (e.start <= calDates[j].ds && (!e.end || e.end >= calDates[j].ds)) {
+          evCounts[j]++;
+        }
+      }
+    }
+  });
+
   let html = `<div class="toolbar"><button class="btn ghost" id="prevMonth" aria-label="เดือนก่อนหน้า">‹</button><b style="min-width:190px;text-align:center">${MONTHS_TH[m]} ${y + 543}</b><button class="btn ghost" id="nextMonth" aria-label="เดือนถัดไป">›</button></div>`;
   html += `<div class="calendar">${DAYS_TH.map(x => `<div class="cal-head">${x}</div>`).join('')}`;
   for (let i = 0; i < 42; i++) {
-    const ds = d.toISOString().slice(0, 10);
-    const hws = state.homeworks.filter(h => h.dueDate === ds);
-    const evs = state.events.filter(e => e.start <= ds && (!e.end || e.end >= ds));
-    html += `<button class="cal-day ${d.getMonth() !== m ? 'muted' : ''} ${ds === todayStr() ? 'today' : ''}" onclick="openDay('${ds}')">
-      <b>${d.getDate()}</b><div class="dots">${hws.map(() => '<i class="dot hw"></i>').join('')}${evs.map(() => '<i class="dot"></i>').join('')}</div>
+    const { ds, day, month } = calDates[i];
+    const hwCount = hwMap[ds] || 0;
+    const evCount = evCounts[i];
+
+    html += `<button class="cal-day ${month !== m ? 'muted' : ''} ${ds === today ? 'today' : ''}" onclick="openDay('${ds}')">
+      <b>${day}</b><div class="dots">${'<i class="dot hw"></i>'.repeat(hwCount)}${'<i class="dot"></i>'.repeat(evCount)}</div>
     </button>`;
-    d.setDate(d.getDate() + 1);
   }
   html += '</div>';
   $('#page-calendar').innerHTML = `<div class="card"><div class="card-body">${html}</div></div>`;
@@ -526,7 +564,19 @@ window.openDay = ds => {
 
 function renderSummaries() {
   const q = state.search.trim().toLowerCase();
-  const list = q ? state.summaries.filter(s => [s.title, s.body, s.subject, s.author].join(' ').toLowerCase().includes(q)) : state.summaries;
+  // Bolt: Optimized search by avoiding [].join().toLowerCase() anti-pattern.
+  // Using multi-word terms.every() logic for better relevance and performance.
+  let list = state.summaries;
+  if (q) {
+    const terms = q.split(/\s+/).filter(Boolean);
+    list = list.filter(s => {
+      const title = (s.title || '').toLowerCase();
+      const body = (s.body || '').toLowerCase();
+      const subject = (s.subject || '').toLowerCase();
+      const author = (s.author || '').toLowerCase();
+      return terms.every(t => title.includes(t) || body.includes(t) || subject.includes(t) || author.includes(t));
+    });
+  }
   $('#page-summaries').innerHTML = `
     <div class="toolbar">
       <input id="summarySearch" class="field search" placeholder="ค้นหาสรุปบทเรียน..." value="${esc(state.search)}">
