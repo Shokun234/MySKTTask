@@ -39,6 +39,7 @@ async function fetchSupabaseTasks() {
  * ฟังก์ชันพื้นฐานสำหรับเพิ่มข้อมูล (Insert) ไปยังตาราง tasks
  */
 async function insertSupabaseTask(task) {
+  if (!isAdmin()) return null;
   if (!supabaseClient) return null;
   try {
     const { data, error } = await supabaseClient
@@ -85,6 +86,11 @@ const uid = () => `${Date.now()}${Math.random().toString(16).slice(2, 8)}`;
 const todayStr = () => new Date().toISOString().slice(0, 10);
 const isAdmin = () => adminMode;
 const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+const safeHref = url => {
+  const u = String(url || '').trim();
+  if (u.toLowerCase().startsWith('javascript:') || u.toLowerCase().startsWith('data:') || u.toLowerCase().startsWith('vbscript:')) return '#';
+  return u;
+};
 async function sha256(message) {
   const msgUint8 = new TextEncoder().encode(message);
   const hashBuffer = await crypto.subtle.digest('SHA-256', msgUint8);
@@ -155,7 +161,7 @@ function toast(message, type = 'info', action = null) {
 function thaiDate(ds) {
   if (!ds) return '-';
   const d = new Date(`${ds}T00:00:00`);
-  if (Number.isNaN(d.getTime())) return ds;
+  if (Number.isNaN(d.getTime())) return esc(ds);
   return `${d.getDate()} ${MONTHS_TH[d.getMonth()]} ${d.getFullYear() + 543}`;
 }
 
@@ -352,6 +358,7 @@ window.toggleSelect = (id, checked) => {
 };
 
 function toggleDone(id) {
+  if (!isAdmin()) return openAdminPin();
   const hw = state.homeworks.find(h => h.id === id);
   if (!hw) return;
   const before = structuredClone(hw);
@@ -379,7 +386,7 @@ window.openHomework = id => {
     <span class="label">รายละเอียด</span><div class="summary-body">${esc(hw.description || '-')}</div>
     <div style="height:14px"></div>
     <span class="label">Attachments</span>
-    ${attachments.length ? attachments.map(a => `<a class="pill" href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.name || a.url)}</a>`).join(' ') : '<div class="hint">ไม่มีไฟล์แนบ</div>'}
+    ${attachments.length ? attachments.map(a => `<a class="pill" href="${esc(safeHref(a.url))}" target="_blank" rel="noopener">${esc(a.name || a.url)}</a>`).join(' ') : '<div class="hint">ไม่มีไฟล์แนบ</div>'}
     <div style="height:14px"></div>
     <span class="label">โน้ตส่วนตัว</span><div class="summary-body">${esc(hw.personalNotes || '-')}</div>
     <div style="height:14px"></div>
@@ -389,6 +396,7 @@ window.openHomework = id => {
 };
 
 function deleteHomework(id) {
+  if (!isAdmin()) return openAdminPin();
   if (!confirm('ลบการบ้านนี้?')) return;
   const old = [...state.homeworks];
   const item = state.homeworks.find(h => h.id === id);
@@ -403,6 +411,7 @@ function deleteHomework(id) {
 window.deleteHomework = deleteHomework;
 
 function bulkDone() {
+  if (!isAdmin()) return openAdminPin();
   if (!state.selected.size) return toast('ยังไม่ได้เลือกการบ้าน', 'error');
   const old = structuredClone(state.homeworks);
   state.homeworks.forEach(h => { if (state.selected.has(h.id)) h.done = true; });
@@ -415,6 +424,7 @@ function bulkDone() {
 }
 
 function bulkDelete() {
+  if (!isAdmin()) return openAdminPin();
   if (!state.selected.size) return toast('ยังไม่ได้เลือกการบ้าน', 'error');
   if (!confirm(`ลบ ${state.selected.size} รายการ?`)) return;
   const old = structuredClone(state.homeworks);
@@ -467,6 +477,7 @@ function editHomework(id = null) {
 window.editHomework = editHomework;
 
 window.saveHomework = id => {
+  if (!isAdmin()) return openAdminPin();
   const title = $('#hwTitle').value.trim();
   const dueDate = $('#hwDue').value;
   if (!title || !dueDate) return toast('กรอกหัวข้อและวันส่ง', 'error');
@@ -546,7 +557,7 @@ function summaryCard(s) {
     <div class="summary-head"><div class="avatar">${esc((s.author || '?').slice(0,2))}</div><div><b>${esc(s.author || 'Student')}</b><div class="meta">${subjectPill(s.subject)}<span class="pill">${thaiDate((s.createdAt || todayStr()).slice(0,10))}</span></div></div></div>
     <div class="summary-title">${esc(s.title)}</div>
     <div class="summary-body">${esc(s.body)}</div>
-    ${s.link ? `<div style="margin-top:12px"><a class="pill" href="${esc(s.link)}" target="_blank" rel="noopener">เปิดลิงก์แนบ</a></div>` : ''}
+    ${s.link ? `<div style="margin-top:12px"><a class="pill" href="${esc(safeHref(s.link))}" target="_blank" rel="noopener">เปิดลิงก์แนบ</a></div>` : ''}
     ${quiz.length ? `<div class="study-block"><b>Quiz</b>${quiz.map((q, qi) => `<div style="margin-top:12px"><div>${qi + 1}. ${esc(q.q)}</div>${q.opts.map((o, oi) => `<button class="btn ghost quiz-option" onclick="answerQuiz(this,${oi},${Number(q.ans)})">${String.fromCharCode(65 + oi)}. ${esc(o)}</button>`).join('')}</div>`).join('')}</div>` : ''}
     ${flashcards.length ? `<div class="study-block"><b>Flashcards</b><div class="flash-grid">${flashcards.map(f => `<button class="flash" onclick="this.classList.toggle('flipped')"><span class="flash-inner"><span class="flash-front">${esc(f.front)}</span><span class="flash-back">${esc(f.back)}</span></span></button>`).join('')}</div></div>` : ''}
     <div class="study-block"><b>Comments</b>${comments.length ? comments.map(c => `<div class="hint" style="margin-top:8px"><b>${esc(c.name || 'Student')}</b>: ${esc(c.text)}</div>`).join('') : '<div class="hint">ยังไม่มีความคิดเห็น</div>'}</div>
@@ -759,6 +770,7 @@ function openAdminPin() {
 }
 
 function saveSheetSettings() {
+  if (!isAdmin()) return;
   settings.sheetId = extractSheetId($('#sheetId').value.trim());
   settings.scriptUrl = $('#scriptUrl').value.trim();
   saveLocal();
@@ -868,6 +880,7 @@ function dateish(v) {
 }
 
 async function pushSheet() {
+  if (!isAdmin()) return;
   if (!settings.scriptUrl) return toast('ใส่ Apps Script Web App URL ก่อน', 'error');
   try {
     await fetch(settings.scriptUrl, {
@@ -893,6 +906,7 @@ function editEvent() {
 }
 
 window.saveEvent = () => {
+  if (!isAdmin()) return openAdminPin();
   const title = $('#evTitle').value.trim();
   if (!title || !$('#evStart').value) return toast('กรอกชื่อและวันเริ่ม', 'error');
   const item = { id: uid(), title, start: $('#evStart').value, end: $('#evEnd').value, type: $('#evType').value.trim() || 'activity', description: $('#evDesc').value.trim(), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
@@ -905,6 +919,7 @@ window.saveEvent = () => {
 };
 
 function generateRecurring() {
+  if (!isAdmin()) return;
   const old = structuredClone(state.homeworks);
   const created = [];
   state.homeworks.forEach(hw => {
@@ -953,6 +968,7 @@ function download(name, content, type) {
 }
 
 function restoreJson(file) {
+  if (!isAdmin()) return;
   const reader = new FileReader();
   reader.onload = () => {
     try {
@@ -973,6 +989,7 @@ function restoreJson(file) {
 }
 
 function importCsv(file) {
+  if (!isAdmin()) return;
   const reader = new FileReader();
   reader.onload = () => {
     const rows = parseCsv(reader.result);
