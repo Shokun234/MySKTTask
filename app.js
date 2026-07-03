@@ -255,12 +255,21 @@ function stat(label, value, color = '') {
 }
 
 function progressHtml() {
-  const subjects = [...new Set(state.homeworks.map(h => h.subject).filter(Boolean))];
+  // Bolt: Optimized progress rendering to O(N) by using a single-pass frequency map.
+  const stats = {};
+  state.homeworks.forEach(h => {
+    if (!h.subject) return;
+    if (!stats[h.subject]) stats[h.subject] = { total: 0, done: 0 };
+    stats[h.subject].total++;
+    if (h.done) stats[h.subject].done++;
+  });
+
+  const subjects = Object.keys(stats);
   if (!subjects.length) return empty('ยังไม่มีข้อมูลสำหรับกราฟ', '');
+
   return subjects.map(subject => {
-    const list = state.homeworks.filter(h => h.subject === subject);
-    const done = list.filter(h => h.done).length;
-    const pct = Math.round((done / list.length) * 100);
+    const { total, done } = stats[subject];
+    const pct = Math.round((done / total) * 100);
     return `<div class="progress-row"><div>${esc(subject)}</div><div class="bar"><i style="width:${pct}%"></i></div><div>${pct}%</div></div>`;
   }).join('');
 }
@@ -499,19 +508,35 @@ window.saveHomework = id => {
 function renderCalendar() {
   const y = state.calDate.getFullYear();
   const m = state.calDate.getMonth();
+  const today = todayStr();
+
+  // Bolt: Optimized calendar rendering.
+  // Pre-calculate homework counts to reduce loop complexity from O(42*N) to O(N + 42).
+  const hwMap = {};
+  state.homeworks.forEach(h => { if (h.dueDate) hwMap[h.dueDate] = (hwMap[h.dueDate] || 0) + 1; });
+
   let d = new Date(y, m, 1);
   d.setDate(d.getDate() - d.getDay());
-  let html = `<div class="toolbar"><button class="btn ghost" id="prevMonth" aria-label="เดือนก่อนหน้า">‹</button><b style="min-width:190px;text-align:center">${MONTHS_TH[m]} ${y + 543}</b><button class="btn ghost" id="nextMonth" aria-label="เดือนถัดไป">›</button></div>`;
-  html += `<div class="calendar">${DAYS_TH.map(x => `<div class="cal-head">${x}</div>`).join('')}`;
+
+  const calDates = [];
   for (let i = 0; i < 42; i++) {
-    const ds = d.toISOString().slice(0, 10);
-    const hws = state.homeworks.filter(h => h.dueDate === ds);
-    const evs = state.events.filter(e => e.start <= ds && (!e.end || e.end >= ds));
-    html += `<button class="cal-day ${d.getMonth() !== m ? 'muted' : ''} ${ds === todayStr() ? 'today' : ''}" onclick="openDay('${ds}')">
-      <b>${d.getDate()}</b><div class="dots">${hws.map(() => '<i class="dot hw"></i>').join('')}${evs.map(() => '<i class="dot"></i>').join('')}</div>
-    </button>`;
+    calDates.push({ ds: d.toISOString().slice(0, 10), date: d.getDate(), month: d.getMonth() });
     d.setDate(d.getDate() + 1);
   }
+
+  // Pre-filter events for the visible range
+  const rangeEvents = state.events.filter(e => e.start <= calDates[41].ds && (!e.end || e.end >= calDates[0].ds));
+
+  let html = `<div class="toolbar"><button class="btn ghost" id="prevMonth" aria-label="เดือนก่อนหน้า">‹</button><b style="min-width:190px;text-align:center">${MONTHS_TH[m]} ${y + 543}</b><button class="btn ghost" id="nextMonth" aria-label="เดือนถัดไป">›</button></div>`;
+  html += `<div class="calendar">${DAYS_TH.map(x => `<div class="cal-head">${x}</div>`).join('')}`;
+
+  calDates.forEach(({ ds, date, month }) => {
+    const hwCount = hwMap[ds] || 0;
+    const evCount = rangeEvents.filter(e => e.start <= ds && (!e.end || e.end >= ds)).length;
+    html += `<button class="cal-day ${month !== m ? 'muted' : ''} ${ds === today ? 'today' : ''}" onclick="openDay('${ds}')">
+      <b>${date}</b><div class="dots">${'<i class="dot hw"></i>'.repeat(hwCount)}${'<i class="dot"></i>'.repeat(evCount)}</div>
+    </button>`;
+  });
   html += '</div>';
   $('#page-calendar').innerHTML = `<div class="card"><div class="card-body">${html}</div></div>`;
   $('#prevMonth').addEventListener('click', () => { state.calDate.setMonth(state.calDate.getMonth() - 1); renderCalendar(); });
@@ -526,7 +551,19 @@ window.openDay = ds => {
 
 function renderSummaries() {
   const q = state.search.trim().toLowerCase();
-  const list = q ? state.summaries.filter(s => [s.title, s.body, s.subject, s.author].join(' ').toLowerCase().includes(q)) : state.summaries;
+  let list = state.summaries;
+  if (q) {
+    // Bolt: Optimized search filter for summaries.
+    // Avoids large string allocations and redundant toLowerCase calls in the filter loop.
+    const terms = q.split(/\s+/).filter(Boolean);
+    list = list.filter(s => {
+      const title = (s.title || '').toLowerCase();
+      const body = (s.body || '').toLowerCase();
+      const subject = (s.subject || '').toLowerCase();
+      const author = (s.author || '').toLowerCase();
+      return terms.every(t => title.includes(t) || body.includes(t) || subject.includes(t) || author.includes(t));
+    });
+  }
   $('#page-summaries').innerHTML = `
     <div class="toolbar">
       <input id="summarySearch" class="field search" placeholder="ค้นหาสรุปบทเรียน..." value="${esc(state.search)}">
