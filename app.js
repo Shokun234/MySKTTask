@@ -115,6 +115,11 @@ function loadLocal() {
   state.activity = saved.activity || [];
   settings = { ...settings, ...parseJson(localStorage.getItem(SETTINGS_KEY), {}) };
   document.body.classList.toggle('light', settings.theme === 'light');
+  const themeToggle = $('#themeToggle');
+  if (themeToggle) {
+    themeToggle.setAttribute('role', 'switch');
+    themeToggle.setAttribute('aria-checked', settings.theme === 'light' ? 'true' : 'false');
+  }
 }
 
 function logAction(action, type, item = {}) {
@@ -226,6 +231,11 @@ function renderDashboard() {
   const done = state.homeworks.filter(h => h.done).length;
   const soon = getHomeworkList().filter(h => !h.done).slice(0, 5);
   const monthEvents = state.events.filter(e => e.start?.slice(0, 7) === todayStr().slice(0, 7)).slice(0, 5);
+
+  const hwEmpty = settings.sheetId
+    ? empty('ยังไม่มีการบ้าน', 'ดึงข้อมูลล่าสุดจาก Google Sheets', { label: '🔄 ซิงค์ตอนนี้', fn: 'pullSheet()' })
+    : empty('ยังไม่มีการบ้าน', 'เชื่อมต่อ Google Sheets ในหน้า Admin เพื่อดูรายการการบ้าน', { label: '⚙️ ไปที่ Admin', fn: 'navigate(\'admin\')' });
+
   $('#page-dashboard').innerHTML = `
     <div class="grid stats">
       ${stat('งานรอส่ง', pending)}
@@ -236,7 +246,7 @@ function renderDashboard() {
     <div class="grid two-col">
       <div class="card">
         <div class="card-head"><div class="card-title">การบ้านที่ต้องส่งเร็ว ๆ นี้</div></div>
-        <div class="card-body"><div class="list">${soon.length ? soon.map(hwCard).join('') : empty('ยังไม่มีการบ้าน', 'เชื่อม Google Sheet หรือให้ Admin เพิ่มรายการ')}</div></div>
+        <div class="card-body"><div class="list">${soon.length ? soon.map(hwCard).join('') : hwEmpty}</div></div>
       </div>
       <div class="card">
         <div class="card-head"><div class="card-title">กิจกรรมเดือนนี้</div></div>
@@ -267,6 +277,10 @@ function progressHtml() {
 
 function renderHomework() {
   const list = getHomeworkList();
+  const hwEmpty = settings.sheetId
+    ? empty('ไม่พบการบ้าน', 'ลองซิงค์ข้อมูลใหม่หรือเปลี่ยนคำค้นหา', { label: '🔄 ซิงค์จาก Sheets', fn: 'pullSheet()' })
+    : empty('ไม่พบการบ้าน', 'เชื่อมต่อ Google Sheets ในหน้า Admin เพื่อดูรายการการบ้าน', { label: '⚙️ ไปที่ Admin', fn: 'navigate(\'admin\')' });
+
   $('#page-homework').innerHTML = `
     <div class="toolbar">
       <input id="hwSearch" class="field search" placeholder="ค้นหาการบ้าน วิชา รายละเอียด หรือโน้ต..." value="${esc(state.search)}">
@@ -283,7 +297,7 @@ function renderHomework() {
       <button class="btn danger admin-action" id="bulkDelete">ลบที่เลือก</button>
     </div>
     <div class="hint" style="margin-bottom:12px">เลือก checkbox หลายรายการเพื่อทำ bulk actions ได้</div>
-    <div class="list">${list.length ? list.map(hwCard).join('') : empty('ไม่พบการบ้าน', 'ลองเปลี่ยนคำค้นหรือเชื่อมต่อ Google Sheet')}</div>`;
+    <div class="list">${list.length ? list.map(hwCard).join('') : hwEmpty}</div>`;
   $('#hwSearch').addEventListener('input', e => { state.search = e.target.value; renderHomework(); });
   $('#filterSubject').addEventListener('change', e => { state.filter = e.target.value; renderHomework(); });
   $('#sortHw').addEventListener('change', e => { state.sort = e.target.value; renderHomework(); });
@@ -507,7 +521,8 @@ function renderCalendar() {
     const ds = d.toISOString().slice(0, 10);
     const hws = state.homeworks.filter(h => h.dueDate === ds);
     const evs = state.events.filter(e => e.start <= ds && (!e.end || e.end >= ds));
-    html += `<button class="cal-day ${d.getMonth() !== m ? 'muted' : ''} ${ds === todayStr() ? 'today' : ''}" onclick="openDay('${ds}')">
+    const label = `${thaiDate(ds)}: ${hws.length} การบ้าน, ${evs.length} กิจกรรม`;
+    html += `<button class="cal-day ${d.getMonth() !== m ? 'muted' : ''} ${ds === todayStr() ? 'today' : ''}" onclick="openDay('${ds}')" aria-label="${esc(label)}">
       <b>${d.getDate()}</b><div class="dots">${hws.map(() => '<i class="dot hw"></i>').join('')}${evs.map(() => '<i class="dot"></i>').join('')}</div>
     </button>`;
     d.setDate(d.getDate() + 1);
@@ -770,14 +785,17 @@ function extractSheetId(input) {
   return m ? m[1] : input;
 }
 
-async function pullSheet() {
-  if (!settings.sheetId) return toast('ใส่ Google Sheet URL หรือ ID ก่อน', 'error');
+async function pullSheet(silent = false) {
+  if (!settings.sheetId) {
+    if (!silent) toast('ยังไม่มี Sheet ID', 'error', { label: 'ไปที่ Admin', fn: openAdminPin });
+    return;
+  }
   const btn = $('#syncBtn');
   const originalText = btn.textContent;
   btn.disabled = true;
   btn.textContent = '🔄 กำลังซิงค์...';
 
-  toast('กำลังอ่าน Google Sheet...');
+  if (!silent) toast('กำลังอ่าน Google Sheet...');
   try {
     const [homeworks, summaries, events] = await Promise.all([
       readSheetTab('Homework'),
@@ -1014,8 +1032,12 @@ function field(label, id, value = '', type = 'text') {
   return `<div><label class="label" for="${id}">${label}</label><input id="${id}" class="field" type="${type}" value="${esc(value)}"></div>`;
 }
 
-function empty(title, body) {
-  return `<div class="empty"><strong>${esc(title)}</strong>${body ? `<span>${esc(body)}</span>` : ''}</div>`;
+function empty(title, body, action) {
+  return `<div class="empty">
+    <strong>${esc(title)}</strong>
+    ${body ? `<div class="hint">${esc(body)}</div>` : ''}
+    ${action ? `<div class="empty-action" style="margin-top:16px"><button class="btn ghost" onclick="${action.fn}">${esc(action.label)}</button></div>` : ''}
+  </div>`;
 }
 
 function openSidebar() { $('#sidebar').classList.add('open'); $('#sidebarOverlay').classList.add('open'); }
@@ -1028,9 +1050,10 @@ function bindChrome() {
   $$('.nav-item').forEach(btn => btn.addEventListener('click', () => navigate(btn.dataset.page)));
   $('#menuBtn').addEventListener('click', openSidebar);
   $('#sidebarOverlay').addEventListener('click', closeSidebar);
-  $('#themeToggle').addEventListener('click', () => {
+  $('#themeToggle').addEventListener('click', (e) => {
     settings.theme = settings.theme === 'light' ? 'dark' : 'light';
     document.body.classList.toggle('light', settings.theme === 'light');
+    e.currentTarget.setAttribute('aria-checked', settings.theme === 'light' ? 'true' : 'false');
     saveLocal();
   });
   $('#adminBtn').addEventListener('click', openAdminPin);
@@ -1039,6 +1062,9 @@ function bindChrome() {
   $('#restoreInput').addEventListener('change', e => e.target.files[0] && restoreJson(e.target.files[0]));
   $('#csvImportInput').addEventListener('change', e => e.target.files[0] && importCsv(e.target.files[0]));
 }
+
+window.render = render;
+window.pullSheet = pullSheet;
 
 function requestNotifications() {
   if (!('Notification' in window)) return;
@@ -1067,6 +1093,7 @@ document.addEventListener('DOMContentLoaded', () => {
   loadLocal();
   bindChrome();
   render();
+  if (settings.sheetId) pullSheet(true);
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
   setTimeout(requestNotifications, 1200);
 });
