@@ -501,17 +501,44 @@ function renderCalendar() {
   const m = state.calDate.getMonth();
   let d = new Date(y, m, 1);
   d.setDate(d.getDate() - d.getDay());
+
+  // Bolt: Optimized calendar rendering by pre-calculating data lookups.
+  // This reduces complexity from O(42 * (N+E)) to O(N + E + 42), significantly speeding up renders with large datasets.
+  const today = todayStr();
+  const calDates = [];
+  let runner = new Date(d);
+  for (let i = 0; i < 42; i++) {
+    calDates.push({ ds: runner.toISOString().slice(0, 10), day: runner.getDate(), month: runner.getMonth() });
+    runner.setDate(runner.getDate() + 1);
+  }
+
+  const hwMap = {};
+  state.homeworks.forEach(h => {
+    if (h.dueDate) (hwMap[h.dueDate] = hwMap[h.dueDate] || []).push(h);
+  });
+
+  const evMap = Array.from({ length: 42 }, () => []);
+  const startBound = calDates[0].ds;
+  const endBound = calDates[41].ds;
+  state.events.forEach(e => {
+    if (e.start > endBound || (e.end && e.end < startBound)) return;
+    let sIdx = calDates.findIndex(cd => cd.ds >= e.start);
+    if (sIdx === -1) sIdx = 0;
+    let eIdx = e.end ? calDates.findIndex(cd => cd.ds > e.end) : 42;
+    if (eIdx === -1) eIdx = 42;
+    for (let i = sIdx; i < eIdx; i++) evMap[i].push(e);
+  });
+
   let html = `<div class="toolbar"><button class="btn ghost" id="prevMonth" aria-label="เดือนก่อนหน้า">‹</button><b style="min-width:190px;text-align:center">${MONTHS_TH[m]} ${y + 543}</b><button class="btn ghost" id="nextMonth" aria-label="เดือนถัดไป">›</button></div>`;
   html += `<div class="calendar">${DAYS_TH.map(x => `<div class="cal-head">${x}</div>`).join('')}`;
-  for (let i = 0; i < 42; i++) {
-    const ds = d.toISOString().slice(0, 10);
-    const hws = state.homeworks.filter(h => h.dueDate === ds);
-    const evs = state.events.filter(e => e.start <= ds && (!e.end || e.end >= ds));
-    html += `<button class="cal-day ${d.getMonth() !== m ? 'muted' : ''} ${ds === todayStr() ? 'today' : ''}" onclick="openDay('${ds}')">
-      <b>${d.getDate()}</b><div class="dots">${hws.map(() => '<i class="dot hw"></i>').join('')}${evs.map(() => '<i class="dot"></i>').join('')}</div>
+
+  calDates.forEach((cd, i) => {
+    const hws = hwMap[cd.ds] || [];
+    const evs = evMap[i];
+    html += `<button class="cal-day ${cd.month !== m ? 'muted' : ''} ${cd.ds === today ? 'today' : ''}" onclick="openDay('${cd.ds}')">
+      <b>${cd.day}</b><div class="dots">${hws.map(() => '<i class="dot hw"></i>').join('')}${evs.map(() => '<i class="dot"></i>').join('')}</div>
     </button>`;
-    d.setDate(d.getDate() + 1);
-  }
+  });
   html += '</div>';
   $('#page-calendar').innerHTML = `<div class="card"><div class="card-body">${html}</div></div>`;
   $('#prevMonth').addEventListener('click', () => { state.calDate.setMonth(state.calDate.getMonth() - 1); renderCalendar(); });
