@@ -1005,7 +1005,17 @@ function parseCsv(text) {
 }
 
 function showModal(title, body, foot = '<button class="btn ghost" onclick="closeModal()">ปิด</button>') {
-  $('#modalRoot').innerHTML = `<div class="modal-backdrop"><div class="modal"><div class="modal-head"><strong>${esc(title)}</strong><button class="btn ghost mini" onclick="closeModal()">ปิด</button></div><div class="modal-body">${body}</div><div class="modal-foot">${foot}</div></div></div>`;
+  $('#modalRoot').innerHTML = `
+    <div class="modal-backdrop" onclick="if(event.target===this)closeModal()">
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+        <div class="modal-head">
+          <strong id="modalTitle">${esc(title)}</strong>
+          <button class="btn ghost mini" onclick="closeModal()" aria-label="ปิด">ปิด</button>
+        </div>
+        <div class="modal-body">${body}</div>
+        <div class="modal-foot">${foot}</div>
+      </div>
+    </div>`;
 }
 
 window.closeModal = () => { $('#modalRoot').innerHTML = ''; };
@@ -1038,6 +1048,12 @@ function bindChrome() {
   $('#syncBtn').addEventListener('click', pullSheet);
   $('#restoreInput').addEventListener('change', e => e.target.files[0] && restoreJson(e.target.files[0]));
   $('#csvImportInput').addEventListener('change', e => e.target.files[0] && importCsv(e.target.files[0]));
+
+  window.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && $('#modalRoot').innerHTML) {
+      closeModal();
+    }
+  });
 }
 
 function requestNotifications() {

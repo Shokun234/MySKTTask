@@ -13,3 +13,7 @@ Encapsulated app logic in an IIFE to prevent console-based state manipulation. T
 ## 2025-05-14 - Visual Noise Reduction via Conditional Badges
 **Learning:** Constant "0" badges in navigation items create visual clutter and can be perceived as an "error" or a "missing piece" by users. Hiding the badge entirely when there are no items (count is 0) improves focus and makes the interface feel cleaner.
 **Action:** When implementing badges for task lists or notifications, ensure they are conditionally rendered or hidden when the count is zero.
+
+## 2025-05-15 - Accessible Modal Interaction Patterns
+**Learning:** For modals, accessibility extends beyond ARIA attributes; users expect standard interaction patterns like closing the dialog with the 'Escape' key or by clicking the backdrop. Missing these patterns creates a "trapped" feeling for users.
+**Action:** Always implement 'Escape' key dismissal and backdrop-click-to-close (using target verification) when building custom modal components.
