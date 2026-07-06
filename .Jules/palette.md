@@ -13,3 +13,11 @@ Encapsulated app logic in an IIFE to prevent console-based state manipulation. T
 ## 2025-05-14 - Visual Noise Reduction via Conditional Badges
 **Learning:** Constant "0" badges in navigation items create visual clutter and can be perceived as an "error" or a "missing piece" by users. Hiding the badge entirely when there are no items (count is 0) improves focus and makes the interface feel cleaner.
 **Action:** When implementing badges for task lists or notifications, ensure they are conditionally rendered or hidden when the count is zero.
+
+## 2025-05-16 - Actionable Empty States
+**Learning:** Guiding users with a specific Call-to-Action (CTA) button when no data is found (e.g., "Link Google Sheet" or "Add your first entry") significantly improves the 'first-run' experience and prevents dead ends.
+**Action:** Use the `empty()` helper with an action parameter to provide context-sensitive next steps.
+
+## 2025-05-16 - Background Sync UX
+**Learning:** Automatically syncing data on load without intrusive notifications ("silent mode") makes the app feel faster and always up-to-date while maintaining a clean interaction flow.
+**Action:** Implement background operations with a `silent` flag to suppress non-essential toasts during automated cycles.

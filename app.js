@@ -114,7 +114,10 @@ function loadLocal() {
   state.events = saved.events || [];
   state.activity = saved.activity || [];
   settings = { ...settings, ...parseJson(localStorage.getItem(SETTINGS_KEY), {}) };
-  document.body.classList.toggle('light', settings.theme === 'light');
+  const isLight = settings.theme === 'light';
+  document.body.classList.toggle('light', isLight);
+  const btn = $('#themeToggle');
+  if (btn) btn.setAttribute('aria-checked', isLight);
 }
 
 function logAction(action, type, item = {}) {
@@ -195,6 +198,9 @@ function navigate(page) {
   render();
 }
 window.navigate = navigate;
+window.pullSheet = pullSheet;
+window.editSummary = editSummary;
+window.render = render;
 
 function render() {
   renderAdminAccess();
@@ -226,6 +232,8 @@ function renderDashboard() {
   const done = state.homeworks.filter(h => h.done).length;
   const soon = getHomeworkList().filter(h => !h.done).slice(0, 5);
   const monthEvents = state.events.filter(e => e.start?.slice(0, 7) === todayStr().slice(0, 7)).slice(0, 5);
+  const hwEmpty = settings.sheetId ? empty('ยังไม่มีการบ้าน', 'เชื่อมต่อแล้วแต่ไม่พบข้อมูล') : empty('ยังไม่มีการบ้าน', 'เชื่อม Google Sheet เพื่อดูงานของห้อง', { label: 'ไปที่การตั้งค่า', onclick: 'navigate("admin")' });
+
   $('#page-dashboard').innerHTML = `
     <div class="grid stats">
       ${stat('งานรอส่ง', pending)}
@@ -236,7 +244,7 @@ function renderDashboard() {
     <div class="grid two-col">
       <div class="card">
         <div class="card-head"><div class="card-title">การบ้านที่ต้องส่งเร็ว ๆ นี้</div></div>
-        <div class="card-body"><div class="list">${soon.length ? soon.map(hwCard).join('') : empty('ยังไม่มีการบ้าน', 'เชื่อม Google Sheet หรือให้ Admin เพิ่มรายการ')}</div></div>
+        <div class="card-body"><div class="list">${soon.length ? soon.map(hwCard).join('') : hwEmpty}</div></div>
       </div>
       <div class="card">
         <div class="card-head"><div class="card-title">กิจกรรมเดือนนี้</div></div>
@@ -283,7 +291,7 @@ function renderHomework() {
       <button class="btn danger admin-action" id="bulkDelete">ลบที่เลือก</button>
     </div>
     <div class="hint" style="margin-bottom:12px">เลือก checkbox หลายรายการเพื่อทำ bulk actions ได้</div>
-    <div class="list">${list.length ? list.map(hwCard).join('') : empty('ไม่พบการบ้าน', 'ลองเปลี่ยนคำค้นหรือเชื่อมต่อ Google Sheet')}</div>`;
+    <div class="list">${list.length ? list.map(hwCard).join('') : empty('ไม่พบการบ้าน', 'ลองเปลี่ยนคำค้น หรือตรวจสอบการเชื่อมต่อ', { label: 'ซิงค์ข้อมูล', onclick: 'pullSheet()' })}</div>`;
   $('#hwSearch').addEventListener('input', e => { state.search = e.target.value; renderHomework(); });
   $('#filterSubject').addEventListener('change', e => { state.filter = e.target.value; renderHomework(); });
   $('#sortHw').addEventListener('change', e => { state.sort = e.target.value; renderHomework(); });
@@ -532,7 +540,7 @@ function renderSummaries() {
       <input id="summarySearch" class="field search" placeholder="ค้นหาสรุปบทเรียน..." value="${esc(state.search)}">
       <button class="btn primary" id="addSummaryBtn">+ เพิ่มสรุปบทเรียน</button>
     </div>
-    ${list.length ? list.map(summaryCard).join('') : empty('ยังไม่มีสรุปบทเรียน', 'กดเพิ่มสรุปบทเรียนเพื่อโพสต์')}
+    ${list.length ? list.map(summaryCard).join('') : empty('ยังไม่มีสรุปบทเรียน', 'ร่วมกันแบ่งปันสรุปบทเรียนให้เพื่อนๆ', { label: '+ เพิ่มสรุปแรก', onclick: 'editSummary()' })}
   `;
   $('#summarySearch').addEventListener('input', e => { state.search = e.target.value; renderSummaries(); });
   $('#addSummaryBtn').addEventListener('click', editSummary);
@@ -770,14 +778,20 @@ function extractSheetId(input) {
   return m ? m[1] : input;
 }
 
-async function pullSheet() {
-  if (!settings.sheetId) return toast('ใส่ Google Sheet URL หรือ ID ก่อน', 'error');
+async function pullSheet(silent = false) {
+  if (silent instanceof Event) silent = false;
+  if (!settings.sheetId) {
+    if (!silent) toast('ยังไม่ได้เชื่อมต่อ Google Sheet กรุณาไปที่หน้า Admin', 'error', { label: 'ไปที่ Admin', fn: openAdminPin });
+    return;
+  }
   const btn = $('#syncBtn');
-  const originalText = btn.textContent;
-  btn.disabled = true;
-  btn.textContent = '🔄 กำลังซิงค์...';
+  const originalText = btn?.textContent;
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = '🔄 กำลังซิงค์...';
+  }
 
-  toast('กำลังอ่าน Google Sheet...');
+  if (!silent) toast('กำลังอ่าน Google Sheet...');
   try {
     const [homeworks, summaries, events] = await Promise.all([
       readSheetTab('Homework'),
@@ -790,13 +804,15 @@ async function pullSheet() {
     logAction('pull', 'sheet', { title: settings.sheetId });
     saveLocal();
     render();
-    toast('อ่านข้อมูลจาก Google Sheet แล้ว', 'success');
+    if (!silent) toast('อ่านข้อมูลจาก Google Sheet แล้ว', 'success');
   } catch (err) {
     console.error(err);
-    toast('อ่าน Sheet ไม่สำเร็จ ตรวจสอบสิทธิ์ Anyone with link can view', 'error');
+    if (!silent) toast('อ่าน Sheet ไม่สำเร็จ ตรวจสอบสิทธิ์ Anyone with link can view', 'error');
   } finally {
-    btn.disabled = false;
-    btn.textContent = originalText;
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = originalText;
+    }
   }
 }
 
@@ -1014,8 +1030,13 @@ function field(label, id, value = '', type = 'text') {
   return `<div><label class="label" for="${id}">${label}</label><input id="${id}" class="field" type="${type}" value="${esc(value)}"></div>`;
 }
 
-function empty(title, body) {
-  return `<div class="empty"><strong>${esc(title)}</strong>${body ? `<span>${esc(body)}</span>` : ''}</div>`;
+function empty(title, body, action = null) {
+  let html = `<div class="empty"><strong>${esc(title)}</strong>${body ? `<span>${esc(body)}</span>` : ''}`;
+  if (action) {
+    html += `<button class="btn primary mini" style="margin-top:12px" onclick='${action.onclick}'>${esc(action.label)}</button>`;
+  }
+  html += `</div>`;
+  return html;
 }
 
 function openSidebar() { $('#sidebar').classList.add('open'); $('#sidebarOverlay').classList.add('open'); }
@@ -1029,8 +1050,10 @@ function bindChrome() {
   $('#menuBtn').addEventListener('click', openSidebar);
   $('#sidebarOverlay').addEventListener('click', closeSidebar);
   $('#themeToggle').addEventListener('click', () => {
-    settings.theme = settings.theme === 'light' ? 'dark' : 'light';
-    document.body.classList.toggle('light', settings.theme === 'light');
+    const isLight = settings.theme !== 'light';
+    settings.theme = isLight ? 'light' : 'dark';
+    document.body.classList.toggle('light', isLight);
+    $('#themeToggle').setAttribute('aria-checked', isLight);
     saveLocal();
   });
   $('#adminBtn').addEventListener('click', openAdminPin);
@@ -1064,9 +1087,11 @@ async function enableNotifications() {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+  window.settings = settings; // Expose for testing/verification
   loadLocal();
   bindChrome();
   render();
+  if (settings.sheetId) pullSheet(true);
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
   setTimeout(requestNotifications, 1200);
 });
