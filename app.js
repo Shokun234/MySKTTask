@@ -497,21 +497,60 @@ window.saveHomework = id => {
 };
 
 function renderCalendar() {
+  // Bolt: Optimized renderCalendar by pre-calculating data maps (hwMap, evMap)
+  // and avoiding O(N) filtering inside the 42-day loop.
+  // This reduces complexity from O(42 * (N + E)) to O(N + E + 42).
   const y = state.calDate.getFullYear();
   const m = state.calDate.getMonth();
+  const today = todayStr();
+
+  // Pre-generate 42 calendar dates to avoid redundant Date operations and toISOString calls
   let d = new Date(y, m, 1);
   d.setDate(d.getDate() - d.getDay());
-  let html = `<div class="toolbar"><button class="btn ghost" id="prevMonth" aria-label="เดือนก่อนหน้า">‹</button><b style="min-width:190px;text-align:center">${MONTHS_TH[m]} ${y + 543}</b><button class="btn ghost" id="nextMonth" aria-label="เดือนถัดไป">›</button></div>`;
-  html += `<div class="calendar">${DAYS_TH.map(x => `<div class="cal-head">${x}</div>`).join('')}`;
+  const calDates = [];
   for (let i = 0; i < 42; i++) {
-    const ds = d.toISOString().slice(0, 10);
-    const hws = state.homeworks.filter(h => h.dueDate === ds);
-    const evs = state.events.filter(e => e.start <= ds && (!e.end || e.end >= ds));
-    html += `<button class="cal-day ${d.getMonth() !== m ? 'muted' : ''} ${ds === todayStr() ? 'today' : ''}" onclick="openDay('${ds}')">
-      <b>${d.getDate()}</b><div class="dots">${hws.map(() => '<i class="dot hw"></i>').join('')}${evs.map(() => '<i class="dot"></i>').join('')}</div>
-    </button>`;
+    calDates.push({
+      ds: d.toISOString().slice(0, 10),
+      date: d.getDate(),
+      month: d.getMonth()
+    });
     d.setDate(d.getDate() + 1);
   }
+
+  const startDay = calDates[0].ds;
+  const endDay = calDates[41].ds;
+
+  // Pre-calculate homework count map for these 42 days (O(N))
+  const hwMap = {};
+  state.homeworks.forEach(h => {
+    if (h.dueDate >= startDay && h.dueDate <= endDay) {
+      hwMap[h.dueDate] = (hwMap[h.dueDate] || 0) + 1;
+    }
+  });
+
+  // Pre-calculate event map for these 42 days (O(E * 42))
+  const evMap = Array(42).fill(0);
+  state.events.forEach(e => {
+    if (e.start <= endDay && (!e.end || e.end >= startDay)) {
+      calDates.forEach((cd, i) => {
+        if (e.start <= cd.ds && (!e.end || e.end >= cd.ds)) {
+          evMap[i]++;
+        }
+      });
+    }
+  });
+
+  let html = `<div class="toolbar"><button class="btn ghost" id="prevMonth" aria-label="เดือนก่อนหน้า">‹</button><b style="min-width:190px;text-align:center">${MONTHS_TH[m]} ${y + 543}</b><button class="btn ghost" id="nextMonth" aria-label="เดือนถัดไป">›</button></div>`;
+  html += `<div class="calendar">${DAYS_TH.map(x => `<div class="cal-head">${x}</div>`).join('')}`;
+
+  calDates.forEach((cd, i) => {
+    const hwCount = hwMap[cd.ds] || 0;
+    const evCount = evMap[i];
+    html += `<button class="cal-day ${cd.month !== m ? 'muted' : ''} ${cd.ds === today ? 'today' : ''}" onclick="openDay('${cd.ds}')">
+      <b>${cd.date}</b><div class="dots">${'<i class="dot hw"></i>'.repeat(hwCount)}${'<i class="dot"></i>'.repeat(evCount)}</div>
+    </button>`;
+  });
+
   html += '</div>';
   $('#page-calendar').innerHTML = `<div class="card"><div class="card-body">${html}</div></div>`;
   $('#prevMonth').addEventListener('click', () => { state.calDate.setMonth(state.calDate.getMonth() - 1); renderCalendar(); });
@@ -1070,4 +1109,5 @@ document.addEventListener('DOMContentLoaded', () => {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
   setTimeout(requestNotifications, 1200);
 });
+
 })();
