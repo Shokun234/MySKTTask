@@ -115,6 +115,8 @@ function loadLocal() {
   state.activity = saved.activity || [];
   settings = { ...settings, ...parseJson(localStorage.getItem(SETTINGS_KEY), {}) };
   document.body.classList.toggle('light', settings.theme === 'light');
+  const toggle = $('#themeToggle');
+  if (toggle) toggle.setAttribute('aria-checked', settings.theme === 'light');
 }
 
 function logAction(action, type, item = {}) {
@@ -171,6 +173,7 @@ function subjectPill(subject) {
 }
 
 function navigate(page) {
+  window.scrollTo(0, 0);
   state.page = page;
   state.selected.clear();
   $$('.page').forEach(p => p.classList.remove('active'));
@@ -269,7 +272,7 @@ function renderHomework() {
   const list = getHomeworkList();
   $('#page-homework').innerHTML = `
     <div class="toolbar">
-      <input id="hwSearch" class="field search" placeholder="ค้นหาการบ้าน วิชา รายละเอียด หรือโน้ต..." value="${esc(state.search)}">
+      <input id="hwSearch" class="field search" type="search" placeholder="ค้นหาการบ้าน วิชา รายละเอียด หรือโน้ต..." value="${esc(state.search)}">
       <select id="filterSubject" class="select" style="max-width:210px">
         <option value="all">ทุกวิชา</option>${SUBJECTS.map(s => `<option value="${esc(s)}" ${state.filter === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}
       </select>
@@ -529,7 +532,7 @@ function renderSummaries() {
   const list = q ? state.summaries.filter(s => [s.title, s.body, s.subject, s.author].join(' ').toLowerCase().includes(q)) : state.summaries;
   $('#page-summaries').innerHTML = `
     <div class="toolbar">
-      <input id="summarySearch" class="field search" placeholder="ค้นหาสรุปบทเรียน..." value="${esc(state.search)}">
+      <input id="summarySearch" class="field search" type="search" placeholder="ค้นหาสรุปบทเรียน..." value="${esc(state.search)}">
       <button class="btn primary" id="addSummaryBtn">+ เพิ่มสรุปบทเรียน</button>
     </div>
     ${list.length ? list.map(summaryCard).join('') : empty('ยังไม่มีสรุปบทเรียน', 'กดเพิ่มสรุปบทเรียนเพื่อโพสต์')}
@@ -770,14 +773,20 @@ function extractSheetId(input) {
   return m ? m[1] : input;
 }
 
-async function pullSheet() {
-  if (!settings.sheetId) return toast('ใส่ Google Sheet URL หรือ ID ก่อน', 'error');
+async function pullSheet(silent = false) {
+  if (silent instanceof Event) silent = false;
+  if (!settings.sheetId) {
+    if (!silent) toast('ใส่ Google Sheet URL หรือ ID ก่อน', 'error', { label: 'ไปที่ Admin', fn: openAdminPin });
+    return;
+  }
   const btn = $('#syncBtn');
-  const originalText = btn.textContent;
-  btn.disabled = true;
-  btn.textContent = '🔄 กำลังซิงค์...';
+  const originalText = btn?.textContent;
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = '🔄 กำลังซิงค์...';
+  }
 
-  toast('กำลังอ่าน Google Sheet...');
+  if (!silent) toast('กำลังอ่าน Google Sheet...');
   try {
     const [homeworks, summaries, events] = await Promise.all([
       readSheetTab('Homework'),
@@ -790,13 +799,15 @@ async function pullSheet() {
     logAction('pull', 'sheet', { title: settings.sheetId });
     saveLocal();
     render();
-    toast('อ่านข้อมูลจาก Google Sheet แล้ว', 'success');
+    if (!silent) toast('อ่านข้อมูลจาก Google Sheet แล้ว', 'success');
   } catch (err) {
     console.error(err);
     toast('อ่าน Sheet ไม่สำเร็จ ตรวจสอบสิทธิ์ Anyone with link can view', 'error');
   } finally {
-    btn.disabled = false;
-    btn.textContent = originalText;
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = originalText;
+    }
   }
 }
 
@@ -1004,10 +1015,21 @@ function parseCsv(text) {
   return rows;
 }
 
-function showModal(title, body, foot = '<button class="btn ghost" onclick="closeModal()">ปิด</button>') {
-  $('#modalRoot').innerHTML = `<div class="modal-backdrop"><div class="modal"><div class="modal-head"><strong>${esc(title)}</strong><button class="btn ghost mini" onclick="closeModal()">ปิด</button></div><div class="modal-body">${body}</div><div class="modal-foot">${foot}</div></div></div>`;
+function showModal(title, body, foot = '<button class="btn ghost" onclick="closeModal()" aria-label="ปิด">ปิด</button>') {
+  $('#modalRoot').innerHTML = `
+    <div class="modal-backdrop" onclick="if(event.target === this) closeModal()">
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+        <div class="modal-head">
+          <strong id="modalTitle">${esc(title)}</strong>
+          <button class="btn ghost mini" onclick="closeModal()" aria-label="ปิด">ปิด</button>
+        </div>
+        <div class="modal-body">${body}</div>
+        <div class="modal-foot">${foot}</div>
+      </div>
+    </div>`;
 }
 
+window.showModal = showModal;
 window.closeModal = () => { $('#modalRoot').innerHTML = ''; };
 
 function field(label, id, value = '', type = 'text') {
@@ -1028,9 +1050,16 @@ function bindChrome() {
   $$('.nav-item').forEach(btn => btn.addEventListener('click', () => navigate(btn.dataset.page)));
   $('#menuBtn').addEventListener('click', openSidebar);
   $('#sidebarOverlay').addEventListener('click', closeSidebar);
-  $('#themeToggle').addEventListener('click', () => {
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+      closeModal();
+      closeSidebar();
+    }
+  });
+  $('#themeToggle').addEventListener('click', e => {
     settings.theme = settings.theme === 'light' ? 'dark' : 'light';
     document.body.classList.toggle('light', settings.theme === 'light');
+    e.currentTarget.setAttribute('aria-checked', settings.theme === 'light');
     saveLocal();
   });
   $('#adminBtn').addEventListener('click', openAdminPin);
@@ -1067,6 +1096,7 @@ document.addEventListener('DOMContentLoaded', () => {
   loadLocal();
   bindChrome();
   render();
+  if (settings.sheetId) pullSheet(true);
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
   setTimeout(requestNotifications, 1200);
 });
