@@ -166,8 +166,21 @@ function getDueState(hw) {
   return 'upcoming';
 }
 
+function getSubjectColor(subject) {
+  const s = String(subject || '');
+  if (s.includes('คณิต')) return 'var(--blue)';
+  if (s.includes('วิท') || s.includes('เทคโน')) return 'var(--teal)';
+  if (s.includes('อังกฤษ')) return 'var(--orange)';
+  if (s.includes('ไทย')) return 'var(--red)';
+  if (s.includes('สังคม') || s.includes('ประวัติ') || s.includes('ศาสนา')) return 'var(--yellow)';
+  if (s.includes('ศิลปะ') || s.includes('ดนตรี')) return 'var(--green)';
+  if (s.includes('สุข') || s.includes('พล')) return 'var(--red)';
+  return 'var(--line2)';
+}
+
 function subjectPill(subject) {
-  return `<span class="pill">${esc(subject || 'ไม่ระบุวิชา')}</span>`;
+  const color = getSubjectColor(subject);
+  return `<span class="pill" style="border-color:${color};color:${color}">${esc(subject || 'ไม่ระบุวิชา')}</span>`;
 }
 
 function navigate(page) {
@@ -261,7 +274,8 @@ function progressHtml() {
     const list = state.homeworks.filter(h => h.subject === subject);
     const done = list.filter(h => h.done).length;
     const pct = Math.round((done / list.length) * 100);
-    return `<div class="progress-row"><div>${esc(subject)}</div><div class="bar"><i style="width:${pct}%"></i></div><div>${pct}%</div></div>`;
+    const color = getSubjectColor(subject);
+    return `<div class="progress-row"><div>${esc(subject)}</div><div class="bar"><i style="width:${pct}%;background:${color}"></i></div><div>${pct}%</div></div>`;
   }).join('');
 }
 
